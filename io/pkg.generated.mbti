@@ -2,11 +2,21 @@
 package "Dou292/moon_hdbscan/io"
 
 // Values
+pub fn parse_csv_features(String, selected_columns? : Array[String], has_header? : Bool, skip_missing? : Bool, standardize? : Bool) -> CsvParseResult raise
+
+pub fn run_csv_job(String, String) -> String
+
 pub fn run_json_job(String) -> String
 
 // Errors
 
 // Types and methods
+pub struct CsvParseResult {
+  points : Array[Array[Double]]
+  kept_rows : Int
+  skipped_rows : Int
+  columns : Array[String]
+}
 
 // Type aliases
 

@@ -1,0 +1,5 @@
+import {
+  "Dou292/moon_hdbscan",
+}
+
+pkgtype(kind: "executable")

@@ -1,8 +1,11 @@
 import {
   "Dou292/moon_hdbscan",
   "moonbitlang/core/json",
+  "moonbitlang/core/string",
 }
 
 options(
-  link: { "js": { "exports": [ "run_json_job" ], "format": "esm" } },
+  link: {
+    "js": { "exports": [ "run_json_job", "run_csv_job" ], "format": "esm" },
+  },
 )
