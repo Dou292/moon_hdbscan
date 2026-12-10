@@ -7,6 +7,7 @@ pub suberror HdbscanError {
   InvalidParameter(String)
   InvalidDistanceMatrix(String)
   BudgetExceeded(String)
+  ModelMismatch(String)
 } derive(Eq, Debug)
 
 ///|
@@ -50,10 +51,12 @@ pub extend SelectionMethod with Debug::{to_repr}
 ///|
 /// Minimum spanning tree construction algorithm over the mutual reachability graph.
 pub(all) enum MstAlgorithm {
-  /// Automatically chooses the best backend for the given metric and dimensionality.
+  /// Automatically chooses `KdTreeBoruvka` for low-dimensional Minkowski-family metrics (`d <= 16`, `n >= 64`) and `Prim` otherwise.
   Auto
   /// Exact O(n)-memory implicit Prim algorithm supporting all metrics and precomputed matrices.
   Prim
+  /// KD-Tree + Dual-Tree Boruvka accelerated exact MST for coordinate Minkowski-family metrics.
+  KdTreeBoruvka
 } derive(Eq, Debug)
 
 ///|
@@ -266,24 +269,62 @@ pub extend CondensedEntry with Eq::{not_equal, equal}
 pub extend CondensedEntry with Debug::{to_repr}
 
 ///|
+/// Out-of-sample approximate cluster prediction for a single unseen query point.
+pub struct Prediction {
+  label : Int
+  probability : Double
+  attach_distance : Double
+} derive(Eq, Debug)
+
+///|
+pub extend Prediction with Eq::{not_equal, equal}
+
+///|
+pub extend Prediction with Debug::{to_repr}
+
+///|
+/// Density-Based Clustering Validation (DBCV, Moulavi et al. 2014) evaluation report.
+pub struct DbcvReport {
+  defined : Bool
+  score : Double
+  valid_clusters : Int
+  noise_count : Int
+  cluster_labels : Array[Int]
+  cluster_validity : Array[Double]
+  dsc : Array[Double]
+  dspc_min : Array[Double]
+} derive(Eq, Debug)
+
+///|
+pub extend DbcvReport with Eq::{not_equal, equal}
+
+///|
+pub extend DbcvReport with Debug::{to_repr}
+
+///|
 /// Immutable fitted HDBSCAN clustering model with inspectable hierarchy artifacts.
 pub struct ClusterModel {
   priv n_points : Int
   priv n_features : Int
   priv n_clusters : Int
   priv config : Config
+  priv algorithm_used : MstAlgorithm
   priv precomputed : Bool
   priv labels : Array[Int]
   priv probabilities : Array[Double]
+  priv outlier_scores : Array[Double]
   priv core_distances : Array[Double]
   priv cluster_persistence : Array[Double]
   priv mst_edges : Array[MstEdge]
   priv single_linkage : Array[LinkageStep]
   priv condensed_tree : Array[CondensedEntry]
   priv selected_cluster_ids : Array[Int]
+  priv selected_birth_lambdas : Array[Double]
+  priv selected_max_lambdas : Array[Double]
   priv centroids : Array[Array[Double]]
   priv medoids : Array[Int]
   priv distance_evals : Int64
+  priv training_points : Array[Array[Double]]
 }
 
 ///|
@@ -307,6 +348,11 @@ pub fn ClusterModel::config(self : ClusterModel) -> Config {
 }
 
 ///|
+pub fn ClusterModel::algorithm_used(self : ClusterModel) -> MstAlgorithm {
+  self.algorithm_used
+}
+
+///|
 pub fn ClusterModel::is_precomputed(self : ClusterModel) -> Bool {
   self.precomputed
 }
@@ -324,6 +370,11 @@ pub fn ClusterModel::labels(self : ClusterModel) -> Array[Int] {
 ///|
 pub fn ClusterModel::probabilities(self : ClusterModel) -> Array[Double] {
   self.probabilities.copy()
+}
+
+///|
+pub fn ClusterModel::outlier_scores(self : ClusterModel) -> Array[Double] {
+  self.outlier_scores.copy()
 }
 
 ///|

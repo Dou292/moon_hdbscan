@@ -350,3 +350,239 @@ test "caller mutation of input arrays and returned copies cannot affect model" {
   copy_labels[0] = 42
   assert_eq(model.labels(), orig_labels)
 }
+
+///|
+test "KdTreeBoruvka matches Prim exactly across metrics, duplicates, and Auto routing" {
+  // Deterministic 72-point 3D dataset (2 clusters + outliers + duplicates) so Auto selects KdTreeBoruvka.
+  let pts : Array[Array[Double]] = []
+  for i = 0; i < 34; i = i + 1 {
+    let t = i.to_double() * 0.03
+    pts.push([t, (t * 2.0).abs() * 0.5, t * 0.4])
+  }
+  // Exact duplicates inside cluster 0
+  pts.push([0.0, 0.0, 0.0])
+  pts.push([0.0, 0.0, 0.0])
+  for i = 0; i < 34; i = i + 1 {
+    let t = i.to_double() * 0.04
+    pts.push([12.0 + t, -8.0 + t * 0.7, 5.0 - t * 0.3])
+  }
+  // Two far outliers
+  pts.push([40.0, 40.0, 40.0])
+  pts.push([-30.0, 25.0, -20.0])
+
+  let metrics : Array[@moon_hdbscan.Metric] = [
+    Euclidean,
+    SquaredEuclidean,
+    Manhattan,
+    Chebyshev,
+    Minkowski(3.0),
+  ]
+  for metric in metrics {
+    let cfg_prim = @moon_hdbscan.Config::new(
+      min_cluster_size=6,
+      min_samples=Some(4),
+      metric~,
+      algorithm=Prim,
+    )
+    let cfg_kd = @moon_hdbscan.Config::new(
+      min_cluster_size=6,
+      min_samples=Some(4),
+      metric~,
+      algorithm=KdTreeBoruvka,
+    )
+    let m_prim = @moon_hdbscan.fit(pts, config=cfg_prim)
+    let m_kd = @moon_hdbscan.fit(pts, config=cfg_kd)
+    assert_eq(m_prim.algorithm_used(), @moon_hdbscan.Prim)
+    assert_eq(m_kd.algorithm_used(), @moon_hdbscan.KdTreeBoruvka)
+    assert_eq(m_prim.n_clusters(), 2)
+    assert_eq(m_kd.n_clusters(), 2)
+    assert_true(
+      approx_eq(
+        m_prim.mst_total_weight(),
+        m_kd.mst_total_weight(),
+        1.0e-10 * (1.0 + m_prim.mst_total_weight()),
+      ),
+    )
+    let cp = m_prim.core_distances()
+    let ck = m_kd.core_distances()
+    for i = 0; i < pts.length(); i = i + 1 {
+      assert_true(approx_eq(cp[i], ck[i], 1.0e-11 * (1.0 + cp[i])))
+    }
+    assert_eq(m_kd.labels()[70], -1)
+    assert_eq(m_kd.labels()[71], -1)
+  }
+
+  // Auto chooses KdTreeBoruvka for 72x3 Euclidean, and Prim for Cosine.
+  let m_auto_euc = @moon_hdbscan.fit(
+    pts,
+    config=@moon_hdbscan.Config::new(min_cluster_size=6, min_samples=Some(4)),
+  )
+  assert_eq(m_auto_euc.algorithm_used(), @moon_hdbscan.KdTreeBoruvka)
+
+  let m_auto_cos = @moon_hdbscan.fit(
+    pts,
+    config=@moon_hdbscan.Config::new(
+      min_cluster_size=6,
+      min_samples=Some(4),
+      metric=Cosine,
+    ),
+  )
+  assert_eq(m_auto_cos.algorithm_used(), @moon_hdbscan.Prim)
+
+  // Explicitly requesting KdTreeBoruvka with Cosine raises InvalidParameter.
+  let mut rejected = false
+  try {
+    let _ = @moon_hdbscan.fit(
+      pts,
+      config=@moon_hdbscan.Config::new(
+        min_cluster_size=6,
+        metric=Cosine,
+        algorithm=KdTreeBoruvka,
+      ),
+    )
+  } catch {
+    @moon_hdbscan.InvalidParameter(_) => rejected = true
+    _ => ()
+  }
+  assert_true(rejected)
+}
+
+///|
+test "GLOSH outlier scores rank global and local outliers above tight core points" {
+  let pts : Array[Array[Double]] = [
+    // Tight cluster 0 around (0, 0)
+    [0.0, 0.0],
+    [0.05, 0.0],
+    [0.0, 0.05],
+    [0.05, 0.05],
+    [0.025, 0.025],
+    [0.025, -0.025],
+    // Local fringe outlier near cluster 0
+    [0.9, 0.9],
+    // Cluster 1 around (10, 10)
+    [10.0, 10.0],
+    [10.2, 10.0],
+    [10.0, 10.2],
+    [10.2, 10.2],
+    [10.1, 10.1],
+    [10.1, 9.9],
+    // Global outlier
+    [-25.0, 30.0],
+  ]
+  let cfg = @moon_hdbscan.Config::new(min_cluster_size=4, min_samples=Some(3))
+  let model = @moon_hdbscan.fit(pts, config=cfg)
+  let scores = model.outlier_scores()
+  assert_eq(scores.length(), pts.length())
+  for s in scores {
+    assert_true(!s.is_nan() && !s.is_inf() && s >= 0.0 && s <= 1.0)
+  }
+  // Global outlier (index 13) and local outlier (index 6) should have strictly higher GLOSH
+  // than tight core points (indices 0..5).
+  assert_true(scores[13] > 0.9)
+  assert_true(scores[6] > 0.8)
+  for i = 0; i < 6; i = i + 1 {
+    assert_true(scores[i] < 0.4)
+  }
+}
+
+///|
+test "out-of-sample predict assigns inliers accurately, rejects drift, and preserves immutability" {
+  let pts : Array[Array[Double]] = [
+    [0.0, 0.0],
+    [0.1, 0.0],
+    [0.0, 0.1],
+    [0.1, 0.1],
+    [0.05, 0.05],
+    [8.0, 8.0],
+    [8.1, 8.0],
+    [8.0, 8.1],
+    [8.1, 8.1],
+    [8.05, 8.05],
+    [30.0, -20.0],
+  ]
+  let cfg = @moon_hdbscan.Config::new(min_cluster_size=3, min_samples=Some(3))
+  let model = @moon_hdbscan.fit(pts, config=cfg)
+  let c0 = model.labels()[0]
+  let c1 = model.labels()[5]
+  let snap_labels = model.labels()
+  let snap_probs = model.probabilities()
+
+  let preds = model.predict_batch([
+    [0.04, 0.04], // inside cluster 0
+    [8.06, 8.04], // inside cluster 1
+    [50.0, 50.0], // far drift outlier
+  ])
+  assert_eq(preds.length(), 3)
+  assert_eq(preds[0].label, c0)
+  assert_true(preds[0].probability > 0.7)
+  assert_eq(preds[1].label, c1)
+  assert_true(preds[1].probability > 0.7)
+  assert_eq(preds[2].label, -1)
+  assert_true(approx_eq(preds[2].probability, 0.0, 1.0e-12))
+
+  // Model remains completely unchanged after predictions.
+  assert_eq(model.labels(), snap_labels)
+  assert_eq(model.probabilities(), snap_probs)
+
+  // Dimension mismatch and NaN are rejected cleanly.
+  let mut bad_dim = false
+  try {
+    let _ = model.predict_point([1.0, 2.0, 3.0])
+  } catch {
+    @moon_hdbscan.DimensionMismatch(_) => bad_dim = true
+    _ => ()
+  }
+  assert_true(bad_dim)
+
+  // Precomputed model rejects predict_point with ModelMismatch.
+  let mat = [[0.0, 1.0, 5.0], [1.0, 0.0, 5.0], [5.0, 5.0, 0.0]]
+  let m_prec = @moon_hdbscan.fit_precomputed(
+    mat,
+    config=@moon_hdbscan.Config::new(min_cluster_size=2, min_samples=Some(2)),
+  )
+  let mut got_mismatch = false
+  try {
+    let _ = m_prec.predict_point([0.0, 0.0])
+  } catch {
+    @moon_hdbscan.ModelMismatch(_) => got_mismatch = true
+    _ => ()
+  }
+  assert_true(got_mismatch)
+}
+
+///|
+test "DBCV scores well-separated clusters positively and scrambled labels negatively" {
+  let pts : Array[Array[Double]] = [
+    [0.0, 0.0],
+    [0.1, 0.0],
+    [0.0, 0.1],
+    [0.1, 0.1],
+    [0.05, 0.05],
+    [0.02, 0.08],
+    [10.0, 10.0],
+    [10.1, 10.0],
+    [10.0, 10.1],
+    [10.1, 10.1],
+    [10.05, 10.05],
+    [10.02, 10.08],
+  ]
+  let cfg = @moon_hdbscan.Config::new(min_cluster_size=4, min_samples=Some(3))
+  let model = @moon_hdbscan.fit(pts, config=cfg)
+  let good = model.dbcv()
+  assert_true(good.defined)
+  assert_eq(good.valid_clusters, 2)
+  assert_eq(good.noise_count, 0)
+  assert_true(good.score > 0.8 && good.score <= 1.0)
+
+  // Intentionally scrambled labels interleaving both clusters should yield negative DBCV.
+  let bad_labels = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]
+  let bad = @moon_hdbscan.dbcv(pts, bad_labels)
+  assert_true(bad.defined)
+  assert_true(bad.score < 0.0 && bad.score >= -1.0)
+
+  // All-noise clustering reports defined = false.
+  let noise = @moon_hdbscan.dbcv(pts, Array::make(pts.length(), -1))
+  assert_true(!noise.defined)
+  assert_eq(noise.valid_clusters, 0)
+  assert_eq(noise.noise_count, 12)
+}

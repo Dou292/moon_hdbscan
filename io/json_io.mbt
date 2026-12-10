@@ -111,6 +111,26 @@ fn parse_selection(
 }
 
 ///|
+fn parse_algorithm(obj : Map[String, Json]) -> @moon_hdbscan.MstAlgorithm raise {
+  match obj.get("algorithm") {
+    None | Some(Null) | Some(String("auto")) => @moon_hdbscan.Auto
+    Some(String("prim")) => @moon_hdbscan.Prim
+    Some(String("kdtree_boruvka")) => @moon_hdbscan.KdTreeBoruvka
+    Some(String(other)) => fail("unsupported algorithm '\{other}'")
+    _ => fail("expected string for 'algorithm'")
+  }
+}
+
+///|
+fn algorithm_name(alg : @moon_hdbscan.MstAlgorithm) -> String {
+  match alg {
+    @moon_hdbscan.Auto => "auto"
+    @moon_hdbscan.Prim => "prim"
+    @moon_hdbscan.KdTreeBoruvka => "kdtree_boruvka"
+  }
+}
+
+///|
 fn ints_to_json(xs : Array[Int]) -> Json {
   Json::array(xs.map(fn(x) { Json::number(x.to_double()) }))
 }
@@ -170,10 +190,13 @@ pub fn run_json_job(input : String) -> String {
     let metric = parse_metric(obj)
     let alpha = get_opt_double(obj, "alpha", 1.0)
     let selection_method = parse_selection(obj)
+    let algorithm = parse_algorithm(obj)
     let eps = get_opt_double(obj, "cluster_selection_epsilon", 0.0)
     let max_cluster_size = get_opt_int_opt(obj, "max_cluster_size")
     let allow_single_cluster = get_opt_bool(obj, "allow_single_cluster", false)
     let include_mst = get_opt_bool(obj, "include_mst", false)
+    let include_condensed = get_opt_bool(obj, "include_condensed", false)
+    let include_dbcv = get_opt_bool(obj, "include_dbcv", false)
     let cfg = @moon_hdbscan.Config::new(
       min_cluster_size~,
       min_samples~,
@@ -183,6 +206,7 @@ pub fn run_json_job(input : String) -> String {
       cluster_selection_epsilon=eps,
       max_cluster_size~,
       allow_single_cluster~,
+      algorithm~,
     )
     let model = match obj.get("distance_matrix") {
       Some(mat_json) => {
@@ -204,8 +228,10 @@ pub fn run_json_job(input : String) -> String {
       "n_points": Json::number(model.n_points().to_double()),
       "n_features": Json::number(model.n_features().to_double()),
       "n_clusters": Json::number(model.n_clusters().to_double()),
+      "algorithm_used": Json::string(algorithm_name(model.algorithm_used())),
       "labels": ints_to_json(model.labels()),
       "probabilities": doubles_to_json(model.probabilities()),
+      "outlier_scores": doubles_to_json(model.outlier_scores()),
       "core_distances": doubles_to_json(model.core_distances()),
       "cluster_persistence": doubles_to_json(model.cluster_persistence()),
       "medoids": ints_to_json(model.medoids()),
@@ -214,6 +240,56 @@ pub fn run_json_job(input : String) -> String {
     }
     if include_mst {
       out["mst_edges"] = mst_edges_to_json(model.mst_edges())
+    }
+    if include_condensed {
+      out["condensed_tree"] = Json::array(
+        model
+        .condensed_tree()
+        .map(fn(e) {
+          Json::array([
+            Json::number(e.parent.to_double()),
+            Json::number(e.child.to_double()),
+            if e.lambda_val.is_inf() {
+              Json::null()
+            } else {
+              Json::number(e.lambda_val)
+            },
+            Json::number(e.child_size.to_double()),
+          ])
+        }),
+      )
+    }
+    if include_dbcv && !model.is_precomputed() {
+      let rep = model.dbcv()
+      out["dbcv"] = Json::object({
+        "defined": Json::boolean(rep.defined),
+        "score": Json::number(rep.score),
+        "valid_clusters": Json::number(rep.valid_clusters.to_double()),
+        "noise_count": Json::number(rep.noise_count.to_double()),
+        "cluster_validity": doubles_to_json(rep.cluster_validity),
+        "dsc": doubles_to_json(rep.dsc),
+        "dspc_min": doubles_to_json(rep.dspc_min),
+      })
+    }
+    match obj.get("predict_points") {
+      Some(q_json) => {
+        let q_pts = decode_matrix(q_json, "predict_points")
+        let preds = model.predict_batch(q_pts)
+        out["predictions"] = Json::array(
+          preds.map(fn(pr) {
+            Json::object({
+              "label": Json::number(pr.label.to_double()),
+              "probability": Json::number(pr.probability),
+              "attach_distance": if pr.attach_distance.is_inf() {
+                Json::null()
+              } else {
+                Json::number(pr.attach_distance)
+              },
+            })
+          }),
+        )
+      }
+      None => ()
     }
     Json::object(out).stringify()
   } catch {
@@ -224,6 +300,7 @@ pub fn run_json_job(input : String) -> String {
     @moon_hdbscan.InvalidDistanceMatrix(m) =>
       error_json("InvalidDistanceMatrix", m)
     @moon_hdbscan.BudgetExceeded(m) => error_json("BudgetExceeded", m)
+    @moon_hdbscan.ModelMismatch(m) => error_json("ModelMismatch", m)
     err => error_json("InvalidInput", err.to_string())
   }
 }

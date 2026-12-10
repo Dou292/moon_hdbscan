@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub fn dbcv(Array[Array[Double]], Array[Int], metric? : Metric) -> DbcvReport raise HdbscanError
+
 pub fn fit(Array[Array[Double]], config? : Config) -> ClusterModel raise HdbscanError
 
 pub fn fit_precomputed(Array[Array[Double]], config? : Config) -> ClusterModel raise HdbscanError
@@ -20,6 +22,7 @@ pub suberror HdbscanError {
   InvalidParameter(String)
   InvalidDistanceMatrix(String)
   BudgetExceeded(String)
+  ModelMismatch(String)
 } derive(Eq, @debug.Debug)
 pub fn HdbscanError::equal(Self, Self) -> Bool
 pub fn HdbscanError::not_equal(Self, Self) -> Bool
@@ -29,11 +32,13 @@ pub fn HdbscanError::to_repr(Self) -> @debug.Repr
 pub struct ClusterModel {
   // private fields
 }
+pub fn ClusterModel::algorithm_used(Self) -> MstAlgorithm
 pub fn ClusterModel::centroids(Self) -> Array[Array[Double]]
 pub fn ClusterModel::cluster_persistence(Self) -> Array[Double]
 pub fn ClusterModel::condensed_tree(Self) -> Array[CondensedEntry]
 pub fn ClusterModel::config(Self) -> Config
 pub fn ClusterModel::core_distances(Self) -> Array[Double]
+pub fn ClusterModel::dbcv(Self) -> DbcvReport raise HdbscanError
 pub fn ClusterModel::distance_evals(Self) -> Int64
 pub fn ClusterModel::is_precomputed(Self) -> Bool
 pub fn ClusterModel::labels(Self) -> Array[Int]
@@ -43,6 +48,9 @@ pub fn ClusterModel::mst_total_weight(Self) -> Double
 pub fn ClusterModel::n_clusters(Self) -> Int
 pub fn ClusterModel::n_features(Self) -> Int
 pub fn ClusterModel::n_points(Self) -> Int
+pub fn ClusterModel::outlier_scores(Self) -> Array[Double]
+pub fn ClusterModel::predict_batch(Self, Array[Array[Double]]) -> Array[Prediction] raise HdbscanError
+pub fn ClusterModel::predict_point(Self, Array[Double]) -> Prediction raise HdbscanError
 pub fn ClusterModel::probabilities(Self) -> Array[Double]
 pub fn ClusterModel::selected_cluster_ids(Self) -> Array[Int]
 pub fn ClusterModel::single_linkage(Self) -> Array[LinkageStep]
@@ -76,6 +84,20 @@ pub fn Config::new(min_cluster_size? : Int, min_samples? : Int?, metric? : Metri
 pub fn Config::not_equal(Self, Self) -> Bool
 pub fn Config::to_repr(Self) -> @debug.Repr
 
+pub struct DbcvReport {
+  defined : Bool
+  score : Double
+  valid_clusters : Int
+  noise_count : Int
+  cluster_labels : Array[Int]
+  cluster_validity : Array[Double]
+  dsc : Array[Double]
+  dspc_min : Array[Double]
+} derive(Eq, @debug.Debug)
+pub fn DbcvReport::equal(Self, Self) -> Bool
+pub fn DbcvReport::not_equal(Self, Self) -> Bool
+pub fn DbcvReport::to_repr(Self) -> @debug.Repr
+
 pub struct LinkageStep {
   left : Int
   right : Int
@@ -101,6 +123,7 @@ pub fn Metric::to_repr(Self) -> @debug.Repr
 pub(all) enum MstAlgorithm {
   Auto
   Prim
+  KdTreeBoruvka
 } derive(Eq, @debug.Debug)
 pub fn MstAlgorithm::equal(Self, Self) -> Bool
 pub fn MstAlgorithm::not_equal(Self, Self) -> Bool
@@ -114,6 +137,15 @@ pub struct MstEdge {
 pub fn MstEdge::equal(Self, Self) -> Bool
 pub fn MstEdge::not_equal(Self, Self) -> Bool
 pub fn MstEdge::to_repr(Self) -> @debug.Repr
+
+pub struct Prediction {
+  label : Int
+  probability : Double
+  attach_distance : Double
+} derive(Eq, @debug.Debug)
+pub fn Prediction::equal(Self, Self) -> Bool
+pub fn Prediction::not_equal(Self, Self) -> Bool
+pub fn Prediction::to_repr(Self) -> @debug.Repr
 
 pub struct ResourceBudget {
   max_points : Int

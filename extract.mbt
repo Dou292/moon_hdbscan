@@ -6,6 +6,8 @@ priv struct ExtractionResult {
   probabilities : Array[Double]
   cluster_persistence : Array[Double]
   selected_cluster_ids : Array[Int]
+  selected_birth_lambdas : Array[Double]
+  selected_max_lambdas : Array[Double]
 }
 
 ///|
@@ -42,6 +44,8 @@ fn extract_clusters(
       probabilities: Array::make(n, 0.0),
       cluster_persistence: [],
       selected_cluster_ids: [],
+      selected_birth_lambdas: [],
+      selected_max_lambdas: [],
     }
   }
 
@@ -245,12 +249,33 @@ fn extract_clusters(
   // Pass 5: assign consecutive labels 0..K-1 to selected clusters in ascending ID order.
   let cluster_label = Array::make(num_clusters, -1)
   let selected_ids : Array[Int] = []
+  let selected_births : Array[Double] = []
+  let selected_max_lams : Array[Double] = []
   let persistence : Array[Double] = []
   let mut k_count = 0
+  let eps_cutoff_lam = if cfg.cluster_selection_epsilon > 0.0 {
+    1.0 / cfg.cluster_selection_epsilon
+  } else {
+    0.0
+  }
   for idx = 0; idx < num_clusters; idx = idx + 1 {
     if selected[idx] {
       cluster_label[idx] = k_count
       selected_ids.push(n + idx)
+      let eff_birth = if idx == 0 {
+        if cfg.cluster_selection_epsilon > 0.0 {
+          eps_cutoff_lam
+        } else {
+          max_direct_entry_lambda[0]
+        }
+      } else if cfg.cluster_selection_epsilon > 0.0 &&
+        eps_cutoff_lam < birth_lambda[idx] {
+        eps_cutoff_lam
+      } else {
+        birth_lambda[idx]
+      }
+      selected_births.push(eff_birth)
+      selected_max_lams.push(max_direct_entry_lambda[idx])
       let max_l = max_subtree_lambda[idx]
       let pers = if max_l.is_inf() && birth_lambda[idx].is_inf() {
         0.0
@@ -336,6 +361,8 @@ fn extract_clusters(
     probabilities,
     cluster_persistence: persistence,
     selected_cluster_ids: selected_ids,
+    selected_birth_lambdas: selected_births,
+    selected_max_lambdas: selected_max_lams,
   }
 }
 
