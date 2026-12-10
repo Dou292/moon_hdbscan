@@ -586,3 +586,115 @@ test "DBCV scores well-separated clusters positively and scrambled labels negati
   assert_eq(noise.valid_clusters, 0)
   assert_eq(noise.noise_count, 12)
 }
+
+///|
+test "condensed tree satisfies monotonicity, size conservation, and EOM antichain invariants" {
+  // Hierarchical 3-group dataset: two close sub-clusters (A1, A2) + one distant cluster B + noise.
+  let pts : Array[Array[Double]] = []
+  for i = 0; i < 6; i = i + 1 {
+    let f = i.to_double() * 0.04
+    pts.push([f, f * 0.5])
+  }
+  for i = 0; i < 6; i = i + 1 {
+    let f = i.to_double() * 0.04
+    pts.push([1.0 + f, f * 0.5])
+  }
+  for i = 0; i < 6; i = i + 1 {
+    let f = i.to_double() * 0.05
+    pts.push([10.0 + f, 10.0 + f * 0.5])
+  }
+  pts.push([30.0, -15.0])
+  pts.push([-20.0, 25.0])
+
+  let n = pts.length()
+  let cfg = @moon_hdbscan.Config::new(min_cluster_size=4, min_samples=Some(3))
+  let model = @moon_hdbscan.fit(pts, config=cfg)
+
+  // 1. Single-linkage distances are non-decreasing and final size == N.
+  let sl = model.single_linkage()
+  assert_eq(sl.length(), n - 1)
+  for i = 1; i < sl.length(); i = i + 1 {
+    assert_true(sl[i].distance >= sl[i - 1].distance)
+  }
+  assert_eq(sl[sl.length() - 1].size, n)
+
+  // 2. Condensed tree: every point 0..N-1 appears exactly once as a child;
+  //    child cluster birth lambda >= parent cluster birth lambda.
+  let ct = model.condensed_tree()
+  let seen_point = Array::make(n, 0)
+  let mut max_cid = n
+  for e in ct {
+    if e.parent > max_cid {
+      max_cid = e.parent
+    }
+    if e.child >= n && e.child > max_cid {
+      max_cid = e.child
+    }
+  }
+  let num_c = max_cid - n + 1
+  let birth = Array::make(num_c, 0.0)
+  let parent_of = Array::make(num_c, -1)
+  for e in ct {
+    if e.child < n {
+      seen_point[e.child] += 1
+      assert_eq(e.child_size, 1)
+    } else {
+      let c_idx = e.child - n
+      birth[c_idx] = e.lambda_val
+      parent_of[c_idx] = e.parent - n
+      assert_true(e.child_size >= 4)
+    }
+  }
+  for p = 0; p < n; p = p + 1 {
+    assert_eq(seen_point[p], 1)
+  }
+  for idx = 1; idx < num_c; idx = idx + 1 {
+    let p_idx = parent_of[idx]
+    assert_true(p_idx >= 0)
+    if p_idx > 0 {
+      assert_true(birth[idx] >= birth[p_idx])
+    }
+  }
+
+  // 3. Selected clusters form a valid antichain (no selected cluster is an ancestor of another).
+  let sel = model.selected_cluster_ids()
+  assert_true(sel.length() >= 2)
+  for s in sel {
+    let mut cur = parent_of[s - n]
+    while cur >= 0 {
+      assert_true(!sel.contains(n + cur))
+      cur = parent_of[cur]
+    }
+  }
+}
+
+///|
+test "max_cluster_size prevents oversized parent selection in EOM" {
+  // Two sub-clusters of size 6 each (combined size 12) + distant cluster of size 6.
+  let pts : Array[Array[Double]] = []
+  for i = 0; i < 6; i = i + 1 {
+    pts.push([i.to_double() * 0.03, 0.0])
+  }
+  for i = 0; i < 6; i = i + 1 {
+    pts.push([0.6 + i.to_double() * 0.03, 0.0])
+  }
+  for i = 0; i < 6; i = i + 1 {
+    pts.push([12.0 + i.to_double() * 0.03, 0.0])
+  }
+  let cfg = @moon_hdbscan.Config::new(
+    min_cluster_size=4,
+    min_samples=Some(3),
+    max_cluster_size=Some(8),
+  )
+  let model = @moon_hdbscan.fit(pts, config=cfg)
+  assert_eq(model.n_clusters(), 3)
+  let counts = Array::make(model.n_clusters(), 0)
+  for l in model.labels() {
+    if l >= 0 {
+      counts[l] += 1
+    }
+  }
+  for c in counts {
+    assert_true(c <= 8)
+  }
+}
