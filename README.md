@@ -9,14 +9,31 @@ Zero external runtime dependencies · Zero FFI · Cross-verified on **`native`**
 - **Multi-Metric & Precomputed Distance Engine**: Supports `Euclidean`, `SquaredEuclidean`, `Manhattan`, `Chebyshev`, `Cosine`, `Minkowski(p)` ($p \ge 1$), and validated symmetric precomputed distance matrices, with pre-allocation `ResourceBudget` guards and structured `HdbscanError` returns.
 - **Dual-Path Exact Mutual Reachability MST**:
   - `MstAlgorithm::Prim`: $O(n)$-memory implicit Prim with exact core-distance lower-bound pruning (all metrics and precomputed matrices).
-  - `MstAlgorithm::KdTreeBoruvka`: Flat KD-Tree + Dual-Tree Borůvka with axis-aligned bounding-box & component core-distance pruning (achieving >88% distance-evaluation reduction on 2D `N = 1000` datasets while matching `Prim` MST total weight to $< 10^{-12}$).
+  - `MstAlgorithm::KdTreeBoruvka`: Flat KD-Tree + Dual-Tree Borůvka with axis-aligned bounding-box & component core-distance pruning (reducing distance evaluations by **92.2%** on 2D `N = 2,500` datasets while matching `Prim` MST total weight to $< 10^{-12}$).
   - `MstAlgorithm::Auto`: Automatically routes low-dimensional coordinate Minkowski-family fits (`d <= 16`, `n >= 64`) to `KdTreeBoruvka` and falls back to `Prim` otherwise.
 - **Single-Linkage Dendrogram & Condensed Cluster Tree**: Deterministic Union-Find hierarchy construction and safe zero-distance duplicate handling.
 - **Cluster Extraction & Artifacts**: Excess of Mass (`Eom`) stability optimization and `Leaf` selection, supporting `cluster_selection_epsilon`, `max_cluster_size`, `allow_single_cluster`, and `alpha`; outputs labels (`-1` for noise), membership probabilities, cluster persistence, arithmetic centroids, and exact medoids.
 - **GLOSH Hierarchical Outlier Scores**: $O(N)$ per-point global-local outlier scores in $[0, 1]$ computed directly from the condensed tree (`model.outlier_scores()`).
 - **Out-of-Sample Approximate Prediction**: Immutable `model.predict_point(q)` and `model.predict_batch(qs)` returning `(label, probability, attach_distance)` without refitting or mutating the model.
 - **DBCV Validation**: Overflow-safe Moulavi et al. (SDM 2014) Density-Based Clustering Validation (`dbcv(...)` and `model.dbcv()`) with canonical `(mutual_reachability, raw_distance)` internal MST tie-breaking.
-- **Portable JSON Exchange (`Dou292/moon_hdbscan/io`)**: Pure MoonBit JSON job runner (`run_json_job`) working identically across all three targets.
+- **Portable JSON & CSV Exchange (`Dou292/moon_hdbscan/io`)**: Pure MoonBit JSON job runner (`run_json_job`) and CSV table runner (`run_csv_job`, with column selection, missing-row skipping, and optional z-score standardization) working identically across all three targets.
+
+## Installation
+
+Add `Dou292/moon_hdbscan` from `mooncakes.io` (once `0.1.0` is published):
+
+```bash
+moon add Dou292/moon_hdbscan
+```
+
+Or consume a local checkout / unpacked `moon package` archive via a workspace `moon.work` and `moon.mod` (`import { "Dou292/moon_hdbscan@0.1.0" }`), then declare the package import in your `moon.pkg`:
+
+```text
+import {
+  "Dou292/moon_hdbscan",
+  "Dou292/moon_hdbscan/io",
+}
+```
 
 ## Quick Example
 
