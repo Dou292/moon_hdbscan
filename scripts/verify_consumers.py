@@ -144,7 +144,7 @@ def verify_git_archive(ref: str) -> None:
         extract_dir = tmp_path / "moon_hdbscan"
         extract_dir.mkdir()
         with tarfile.open(tar_path, "r") as tf:
-            tf.extractall(extract_dir)
+            tf.extractall(extract_dir, filter="data")
         run_local_path_consumer(extract_dir, f"git_archive({ref})")
 
 
