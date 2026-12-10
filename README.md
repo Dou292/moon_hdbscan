@@ -34,6 +34,25 @@ let pred = model.predict_point([0.04, 0.04])
 let quality = model.dbcv()
 ```
 
+## Runnable Examples & Thin File CLI
+
+Run the three built-in examples on any supported backend (`native`, `js`, or `wasm-gc`):
+
+```bash
+moon run examples/multidensity_basic --target native
+moon run examples/precomputed_leaf --target native
+moon run examples/online_predict --target native
+```
+
+Run the thin file CLI on JSON jobs or CSV tables (such as the bundled `CC0` Palmer Penguins dataset):
+
+```bash
+moon build --target js --release --deny-warn
+node scripts/hdbscan_cli.mjs --csv datasets/penguins.csv \
+  --columns bill_length_mm,bill_depth_mm,flipper_length_mm,body_mass_g \
+  --standardize --min-cluster-size 10 --min-samples 5
+```
+
 ## Build, Test & Independent Verification
 
 Pinned toolchain: `moonc v0.10.14+7d59c7ec9` (`moon 0.1.20260920`).
@@ -46,13 +65,17 @@ moon test  --target js --deny-warn
 moon test  --target wasm-gc --deny-warn
 ```
 
-Differential verification against `scikit-learn` `HDBSCAN` and independent Python references (`Prim` vs `KdTreeBoruvka`, Kruskal MST, GLOSH, DBCV, Palmer Penguins `CC0` holdout prediction, and tamper checks):
+Differential, CLI, scale, and independent consumer verification:
 
 ```bash
 moon build --target js --release --deny-warn
 python scripts/verify_sklearn.py
 python scripts/verify_stage2.py
+python scripts/verify_cli.py
+python scripts/verify_consumers.py
 ```
+
+See [docs/CONTRACT.md](docs/CONTRACT.md) for full numerical/error/resource contracts and [docs/EVALUATION.md](docs/EVALUATION.md) for measured accuracy and scale results.
 
 ## License & Provenance
 

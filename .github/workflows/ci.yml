@@ -29,14 +29,22 @@ jobs:
       - name: Show toolchain versions
         run: moon version --all
 
-      - name: Check formatting
-        run: moon fmt --check
+      - name: Check formatting and packaging manifest
+        run: |
+          moon fmt --check
+          moon package --list
 
       - name: Check, build, and test (${{ matrix.target }})
         run: |
           moon check --target ${{ matrix.target }} --deny-warn
           moon build --target ${{ matrix.target }} --deny-warn
           moon test --target ${{ matrix.target }} --deny-warn
+
+      - name: Run all three runnable examples (${{ matrix.target }})
+        run: |
+          moon run examples/multidensity_basic --target ${{ matrix.target }}
+          moon run examples/precomputed_leaf --target ${{ matrix.target }}
+          moon run examples/online_predict --target ${{ matrix.target }}
 
   verify-windows:
     name: Windows (native & js)
@@ -51,7 +59,7 @@ jobs:
           irm https://cli.moonbitlang.com/install/powershell.ps1 | iex
           "$env:USERPROFILE\.moon\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Check, build, and test
+      - name: Check, build, test, and run examples
         shell: pwsh
         run: |
           moon version --all
@@ -62,5 +70,9 @@ jobs:
             moon build --target $t --deny-warn
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             moon test --target $t --deny-warn
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          foreach ($ex in @('examples/multidensity_basic', 'examples/precomputed_leaf', 'examples/online_predict')) {
+            moon run $ex --target native
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
