@@ -65,11 +65,14 @@ def verify_mst_independent(n: int, core: np.ndarray, dist_mat: np.ndarray, alpha
     assert len(roots) == 1, f"MST disconnected: {len(roots)} components"
     assert abs(edge_sum - mbt_total) <= 1e-11 * (1.0 + edge_sum)
 
-    # Compare total MST weight against SciPy independent Kruskal/Prim reference.
+    # Compare total MST weight against SciPy independent MST reference.
+    # Shift off-diagonal weights by +1.0 so genuine 0.0-weight edges (exact duplicates)
+    # are not dropped by scipy.sparse's implicit-zero convention.
     mr = np.maximum(np.maximum(core[:, None], core[None, :]), dist_mat / alpha)
-    np.fill_diagonal(mr, 0.0)
-    ref_mst = minimum_spanning_tree(mr)
-    ref_total = float(ref_mst.sum())
+    mr_shifted = mr + 1.0
+    np.fill_diagonal(mr_shifted, 0.0)
+    ref_mst = minimum_spanning_tree(mr_shifted)
+    ref_total = float(ref_mst.sum()) - max(0, n - 1)
     diff = abs(edge_sum - ref_total)
     assert diff <= 1e-10 * (1.0 + ref_total), f"MST total weight mismatch: moonbit={edge_sum}, scipy={ref_total}"
     return diff

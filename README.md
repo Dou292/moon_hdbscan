@@ -1,15 +1,22 @@
 # moon_hdbscan (`Dou292/moon_hdbscan`)
 
-Pure MoonBit **Hierarchical Density-Based Spatial Clustering of Applications with Noise (HDBSCAN)** library targeting `native`, `js`, and `wasm-gc` with zero external runtime dependencies and zero FFI.
+Pure MoonBit **Hierarchical Density-Based Spatial Clustering of Applications with Noise (HDBSCAN)** library with dual-path MST acceleration (`Prim` + `KdTreeBoruvka`), **GLOSH** hierarchical outlier scoring, **out-of-sample approximate prediction**, and **DBCV** density-based clustering validation.
 
-## Features (Current Stage 1)
+Zero external runtime dependencies · Zero FFI · Cross-verified on **`native`**, **`js`**, and **`wasm-gc`**.
 
-- **Multi-Metric & Precomputed Support**: `Euclidean`, `SquaredEuclidean`, `Manhattan`, `Chebyshev`, `Cosine`, `Minkowski(p)`, and validated symmetric precomputed distance matrices.
-- **Exact $O(n)$-Memory Implicit Prim MST**: Computes $k$-th nearest neighbor core distances and builds the mutual reachability MST with exact core-distance lower-bound pruning and deterministic tie-breaking.
-- **Hierarchy & Condensed Tree**: Deterministic single-linkage dendrogram and condensed cluster tree with safe zero-distance duplicate handling.
-- **Flexible Cluster Extraction**: Excess of Mass (`Eom`) stability optimization and `Leaf` selection, with `cluster_selection_epsilon`, `max_cluster_size`, and `allow_single_cluster`.
-- **Rich Artifacts**: Cluster labels (`-1` for noise), membership probabilities, cluster persistence, arithmetic centroids, and exact medoids.
-- **Strict Contracts**: Pre-allocation resource budgets, full finiteness/shape validation, immutable fitted models, and structured `HdbscanError` returns without panics.
+## Core Capabilities
+
+- **Multi-Metric & Precomputed Distance Engine**: Supports `Euclidean`, `SquaredEuclidean`, `Manhattan`, `Chebyshev`, `Cosine`, `Minkowski(p)` ($p \ge 1$), and validated symmetric precomputed distance matrices, with pre-allocation `ResourceBudget` guards and structured `HdbscanError` returns.
+- **Dual-Path Exact Mutual Reachability MST**:
+  - `MstAlgorithm::Prim`: $O(n)$-memory implicit Prim with exact core-distance lower-bound pruning (all metrics and precomputed matrices).
+  - `MstAlgorithm::KdTreeBoruvka`: Flat KD-Tree + Dual-Tree Borůvka with axis-aligned bounding-box & component core-distance pruning (achieving >88% distance-evaluation reduction on 2D `N = 1000` datasets while matching `Prim` MST total weight to $< 10^{-12}$).
+  - `MstAlgorithm::Auto`: Automatically routes low-dimensional coordinate Minkowski-family fits (`d <= 16`, `n >= 64`) to `KdTreeBoruvka` and falls back to `Prim` otherwise.
+- **Single-Linkage Dendrogram & Condensed Cluster Tree**: Deterministic Union-Find hierarchy construction and safe zero-distance duplicate handling.
+- **Cluster Extraction & Artifacts**: Excess of Mass (`Eom`) stability optimization and `Leaf` selection, supporting `cluster_selection_epsilon`, `max_cluster_size`, `allow_single_cluster`, and `alpha`; outputs labels (`-1` for noise), membership probabilities, cluster persistence, arithmetic centroids, and exact medoids.
+- **GLOSH Hierarchical Outlier Scores**: $O(N)$ per-point global-local outlier scores in $[0, 1]$ computed directly from the condensed tree (`model.outlier_scores()`).
+- **Out-of-Sample Approximate Prediction**: Immutable `model.predict_point(q)` and `model.predict_batch(qs)` returning `(label, probability, attach_distance)` without refitting or mutating the model.
+- **DBCV Validation**: Overflow-safe Moulavi et al. (SDM 2014) Density-Based Clustering Validation (`dbcv(...)` and `model.dbcv()`) with canonical `(mutual_reachability, raw_distance)` internal MST tie-breaking.
+- **Portable JSON Exchange (`Dou292/moon_hdbscan/io`)**: Pure MoonBit JSON job runner (`run_json_job`) working identically across all three targets.
 
 ## Quick Example
 
@@ -22,8 +29,31 @@ let points = [
 let cfg = @moon_hdbscan.Config::new(min_cluster_size=3, min_samples=Some(3))
 let model = @moon_hdbscan.fit(points, config=cfg)
 // model.n_clusters() == 2, model.labels()[10] == -1
+let glosh = model.outlier_scores()
+let pred = model.predict_point([0.04, 0.04])
+let quality = model.dbcv()
 ```
 
-## License
+## Build, Test & Independent Verification
 
-Apache-2.0. See `LICENSE` and `THIRD_PARTY.md`.
+Pinned toolchain: `moonc v0.10.14+7d59c7ec9` (`moon 0.1.20260920`).
+
+```bash
+moon fmt --check
+moon check --target native --deny-warn
+moon test  --target native --deny-warn
+moon test  --target js --deny-warn
+moon test  --target wasm-gc --deny-warn
+```
+
+Differential verification against `scikit-learn` `HDBSCAN` and independent Python references (`Prim` vs `KdTreeBoruvka`, Kruskal MST, GLOSH, DBCV, Palmer Penguins `CC0` holdout prediction, and tamper checks):
+
+```bash
+moon build --target js --release --deny-warn
+python scripts/verify_sklearn.py
+python scripts/verify_stage2.py
+```
+
+## License & Provenance
+
+Licensed under **Apache-2.0**. See `LICENSE`, `THIRD_PARTY.md`, `AI_USAGE.md`, and `datasets/MANIFEST.md`.
