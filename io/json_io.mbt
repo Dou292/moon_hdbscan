@@ -32,6 +32,30 @@ fn decode_matrix(val : Json, ctx : String) -> Array[Array[Double]] raise {
 }
 
 ///|
+fn decode_strict_int(x : Double, key : String) -> Int raise {
+  if x.is_nan() ||
+    x.is_inf() ||
+    x.trunc() != x ||
+    x < -2147483648.0 ||
+    x > 2147483647.0 {
+    fail("expected integer for '\{key}'")
+  }
+  x.to_int()
+}
+
+///|
+fn decode_strict_int64(x : Double, key : String) -> Int64 raise {
+  if x.is_nan() ||
+    x.is_inf() ||
+    x.trunc() != x ||
+    x < -9007199254740991.0 ||
+    x > 9007199254740991.0 {
+    fail("expected safe integer for '\{key}'")
+  }
+  x.to_int64()
+}
+
+///|
 fn get_opt_int(
   obj : Map[String, Json],
   key : String,
@@ -39,7 +63,7 @@ fn get_opt_int(
 ) -> Int raise {
   match obj.get(key) {
     None | Some(Null) => default_val
-    Some(Number(x, ..)) => x.to_int()
+    Some(Number(x, ..)) => decode_strict_int(x, key)
     _ => fail("expected integer for '\{key}'")
   }
 }
@@ -48,8 +72,31 @@ fn get_opt_int(
 fn get_opt_int_opt(obj : Map[String, Json], key : String) -> Int? raise {
   match obj.get(key) {
     None | Some(Null) => None
-    Some(Number(x, ..)) => Some(x.to_int())
+    Some(Number(x, ..)) => Some(decode_strict_int(x, key))
     _ => fail("expected integer or null for '\{key}'")
+  }
+}
+
+///|
+fn parse_budget(obj : Map[String, Json]) -> @moon_hdbscan.ResourceBudget raise {
+  match obj.get("budget") {
+    None | Some(Null) => @moon_hdbscan.ResourceBudget::default()
+    Some(Object(b)) => {
+      let def = @moon_hdbscan.ResourceBudget::default()
+      let max_points = get_opt_int(b, "max_points", def.max_points)
+      let max_dim = get_opt_int(b, "max_dim", def.max_dim)
+      let max_distance_evals = match b.get("max_distance_evals") {
+        None | Some(Null) => def.max_distance_evals
+        Some(Number(x, ..)) => decode_strict_int64(x, "max_distance_evals")
+        _ => fail("expected integer for 'max_distance_evals'")
+      }
+      @moon_hdbscan.ResourceBudget::new(
+        max_points~,
+        max_dim~,
+        max_distance_evals~,
+      )
+    }
+    _ => fail("expected object for 'budget'")
   }
 }
 
@@ -136,16 +183,17 @@ fn ints_to_json(xs : Array[Int]) -> Json {
 }
 
 ///|
+fn finite_or_null(x : Double) -> Json {
+  if x.is_nan() || x.is_inf() {
+    Json::null()
+  } else {
+    Json::number(x)
+  }
+}
+
+///|
 fn doubles_to_json(xs : Array[Double]) -> Json {
-  Json::array(
-    xs.map(fn(x) {
-      if x.is_nan() || x.is_inf() {
-        Json::null()
-      } else {
-        Json::number(x)
-      }
-    }),
-  )
+  Json::array(xs.map(finite_or_null))
 }
 
 ///|
@@ -155,7 +203,7 @@ fn mst_edges_to_json(edges : Array[@moon_hdbscan.MstEdge]) -> Json {
       Json::array([
         Json::number(e.u.to_double()),
         Json::number(e.v.to_double()),
-        Json::number(e.weight),
+        finite_or_null(e.weight),
       ])
     }),
   )
@@ -197,6 +245,8 @@ pub fn run_json_job(input : String) -> String {
     let include_mst = get_opt_bool(obj, "include_mst", false)
     let include_condensed = get_opt_bool(obj, "include_condensed", false)
     let include_dbcv = get_opt_bool(obj, "include_dbcv", false)
+    let include_centroids = get_opt_bool(obj, "include_centroids", false)
+    let budget = parse_budget(obj)
     let cfg = @moon_hdbscan.Config::new(
       min_cluster_size~,
       min_samples~,
@@ -207,21 +257,26 @@ pub fn run_json_job(input : String) -> String {
       max_cluster_size~,
       allow_single_cluster~,
       algorithm~,
+      budget~,
     )
-    let model = match obj.get("distance_matrix") {
-      Some(mat_json) => {
-        let mat = decode_matrix(mat_json, "distance_matrix")
-        @moon_hdbscan.fit_precomputed(mat, config=cfg)
-      }
-      None =>
-        match obj.get("points") {
-          Some(pts_json) => {
+    let model = match (obj.get("points"), obj.get("distance_matrix")) {
+      (Some(pts_json), None) | (Some(pts_json), Some(Null)) =>
+        match pts_json {
+          Null =>
+            fail("JSON job must provide either 'points' or 'distance_matrix'")
+          _ => {
             let pts = decode_matrix(pts_json, "points")
             @moon_hdbscan.fit(pts, config=cfg)
           }
-          None =>
-            fail("JSON job must provide either 'points' or 'distance_matrix'")
         }
+      (None, Some(mat_json)) | (Some(Null), Some(mat_json)) => {
+        let mat = decode_matrix(mat_json, "distance_matrix")
+        @moon_hdbscan.fit_precomputed(mat, config=cfg)
+      }
+      (Some(_), Some(_)) =>
+        fail("JSON job cannot provide both 'points' and 'distance_matrix'")
+      (None, None) =>
+        fail("JSON job must provide either 'points' or 'distance_matrix'")
     }
     let out : Map[String, Json] = {
       "ok": Json::boolean(true),
@@ -235,8 +290,11 @@ pub fn run_json_job(input : String) -> String {
       "core_distances": doubles_to_json(model.core_distances()),
       "cluster_persistence": doubles_to_json(model.cluster_persistence()),
       "medoids": ints_to_json(model.medoids()),
-      "mst_total_weight": Json::number(model.mst_total_weight()),
+      "mst_total_weight": finite_or_null(model.mst_total_weight()),
       "distance_evals": Json::number(model.distance_evals().to_double()),
+    }
+    if include_centroids && !model.is_precomputed() {
+      out["centroids"] = Json::array(model.centroids().map(doubles_to_json))
     }
     if include_mst {
       out["mst_edges"] = mst_edges_to_json(model.mst_edges())
@@ -249,11 +307,7 @@ pub fn run_json_job(input : String) -> String {
           Json::array([
             Json::number(e.parent.to_double()),
             Json::number(e.child.to_double()),
-            if e.lambda_val.is_inf() {
-              Json::null()
-            } else {
-              Json::number(e.lambda_val)
-            },
+            finite_or_null(e.lambda_val),
             Json::number(e.child_size.to_double()),
           ])
         }),
@@ -263,7 +317,7 @@ pub fn run_json_job(input : String) -> String {
       let rep = model.dbcv()
       out["dbcv"] = Json::object({
         "defined": Json::boolean(rep.defined),
-        "score": Json::number(rep.score),
+        "score": finite_or_null(rep.score),
         "valid_clusters": Json::number(rep.valid_clusters.to_double()),
         "noise_count": Json::number(rep.noise_count.to_double()),
         "cluster_validity": doubles_to_json(rep.cluster_validity),
@@ -279,12 +333,8 @@ pub fn run_json_job(input : String) -> String {
           preds.map(fn(pr) {
             Json::object({
               "label": Json::number(pr.label.to_double()),
-              "probability": Json::number(pr.probability),
-              "attach_distance": if pr.attach_distance.is_inf() {
-                Json::null()
-              } else {
-                Json::number(pr.attach_distance)
-              },
+              "probability": finite_or_null(pr.probability),
+              "attach_distance": finite_or_null(pr.attach_distance),
             })
           }),
         )

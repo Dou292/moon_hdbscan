@@ -12,28 +12,63 @@ pub struct CsvParseResult {
 }
 
 ///|
-fn split_csv_line(line : String) -> Array[String] {
+/// Splits one CSV line supporting RFC 4180 quoted fields and `""` escaped quotes.
+/// Rejects unterminated quoted fields instead of silently accepting malformed input.
+fn split_csv_line(line : String, line_no : Int) -> Array[String] raise {
   let fields : Array[String] = []
   let sb = StringBuilder()
+  let chars = line.to_array()
+  let len = chars.length()
   let mut in_quotes = false
-  for ch in line {
-    if ch == '"' {
-      in_quotes = !in_quotes
-    } else if ch == ',' && !in_quotes {
+  let mut i = 0
+  while i < len {
+    let ch = chars[i]
+    if in_quotes {
+      if ch == '"' {
+        if i + 1 < len && chars[i + 1] == '"' {
+          sb.write_char('"')
+          i += 2
+        } else {
+          in_quotes = false
+          i += 1
+        }
+      } else if ch != '\r' {
+        sb.write_char(ch)
+        i += 1
+      } else {
+        i += 1
+      }
+    } else if ch == '"' {
+      in_quotes = true
+      i += 1
+    } else if ch == ',' {
       fields.push(sb.to_string().trim().to_owned())
       sb.reset()
+      i += 1
     } else if ch != '\r' {
       sb.write_char(ch)
+      i += 1
+    } else {
+      i += 1
     }
+  }
+  if in_quotes {
+    fail("unterminated quoted field at CSV line \{line_no}")
   }
   fields.push(sb.to_string().trim().to_owned())
   fields
 }
 
 ///|
+fn is_missing_cell(cell : String) -> Bool {
+  cell.length() == 0 || cell == "NA" || cell == "NaN"
+}
+
+///|
 /// Parses a CSV string into dense numeric feature vectors by selecting column indices or header names.
-/// If `has_header` is true and `selected_columns` is empty, all columns that parse cleanly as numbers
-/// on the first data row are selected. Rows with blank values are skipped when `skip_missing` is true.
+/// Strips a leading UTF-8 BOM if present, supports RFC 4180 escaped quotes (`""`), and skips missing
+/// rows when `skip_missing` is true. When `selected_columns` is empty, each column is inspected at its
+/// first non-missing data cell so a blank entry in row 1 does not silently drop a numeric column.
 pub fn parse_csv_features(
   csv_text : String,
   selected_columns? : Array[String] = [],
@@ -44,26 +79,38 @@ pub fn parse_csv_features(
   if csv_text.length() > 32 * 1024 * 1024 {
     fail("CSV input exceeds 32 MiB size guard")
   }
+  let cleaned_csv = match csv_text.strip_prefix("\u{FEFF}") {
+    Some(rest) => rest.to_owned()
+    None => csv_text
+  }
   let raw_lines : Array[String] = []
-  for part in csv_text.split("\n") {
+  let line_numbers : Array[Int] = []
+  let mut src_line = 0
+  for part in cleaned_csv.split("\n") {
+    src_line += 1
     let trimmed = part.trim().to_owned()
     if trimmed.length() > 0 {
       raw_lines.push(trimmed)
+      line_numbers.push(src_line)
     }
   }
   if raw_lines.is_empty() {
     fail("CSV input is empty")
   }
 
+  let parsed_rows : Array[Array[String]] = Array(capacity=raw_lines.length())
+  for i = 0; i < raw_lines.length(); i = i + 1 {
+    parsed_rows.push(split_csv_line(raw_lines[i], line_numbers[i]))
+  }
+
   let mut start_row = 0
   let header : Array[String] = if has_header {
     start_row = 1
-    split_csv_line(raw_lines[0])
+    parsed_rows[0]
   } else {
-    let first = split_csv_line(raw_lines[0])
-    Array::makei(first.length(), fn(i) { "col_\{i}" })
+    Array::makei(parsed_rows[0].length(), fn(i) { "col_\{i}" })
   }
-  if start_row >= raw_lines.length() {
+  if start_row >= parsed_rows.length() {
     fail("CSV contains no data rows")
   }
 
@@ -92,25 +139,38 @@ pub fn parse_csv_features(
       col_names.push(header[found])
     }
   } else {
-    let probe = split_csv_line(raw_lines[start_row])
-    for j = 0; j < probe.length(); j = j + 1 {
-      let cell = probe[j]
-      if cell.length() > 0 {
-        try {
-          let v = @string.parse_double(cell)
-          if !v.is_nan() && !v.is_inf() {
-            col_indices.push(j)
-            col_names.push(
-              if j < header.length() {
-                header[j]
-              } else {
-                "col_\{j}"
-              },
-            )
-          }
-        } catch {
-          _ => ()
+    let mut max_cols = header.length()
+    for r = start_row; r < parsed_rows.length(); r = r + 1 {
+      if parsed_rows[r].length() > max_cols {
+        max_cols = parsed_rows[r].length()
+      }
+    }
+    for j = 0; j < max_cols; j = j + 1 {
+      let mut probe_cell : String? = None
+      for r = start_row; r < parsed_rows.length(); r = r + 1 {
+        if j < parsed_rows[r].length() && !is_missing_cell(parsed_rows[r][j]) {
+          probe_cell = Some(parsed_rows[r][j])
+          break
         }
+      }
+      match probe_cell {
+        Some(cell) =>
+          try {
+            let v = @string.parse_double(cell)
+            if !v.is_nan() && !v.is_inf() {
+              col_indices.push(j)
+              col_names.push(
+                if j < header.length() {
+                  header[j]
+                } else {
+                  "col_\{j}"
+                },
+              )
+            }
+          } catch {
+            _ => ()
+          }
+        None => ()
       }
     }
   }
@@ -120,23 +180,25 @@ pub fn parse_csv_features(
 
   let points : Array[Array[Double]] = []
   let mut skipped = 0
-  for r = start_row; r < raw_lines.length(); r = r + 1 {
-    let fields = split_csv_line(raw_lines[r])
+  for r = start_row; r < parsed_rows.length(); r = r + 1 {
+    let fields = parsed_rows[r]
     let row : Array[Double] = Array(capacity=col_indices.length())
     let mut missing = false
     for idx in col_indices {
-      if idx >= fields.length() ||
-        fields[idx].length() == 0 ||
-        fields[idx] == "NA" ||
-        fields[idx] == "NaN" {
+      if idx >= fields.length() || is_missing_cell(fields[idx]) {
         missing = true
         break
       }
       let v = @string.parse_double(fields[idx]) catch {
-        _ => fail("invalid numeric value '\{fields[idx]}' at CSV row \{r + 1}")
+        _ =>
+          fail(
+            "invalid numeric value '\{fields[idx]}' at CSV line \{line_numbers[r]}",
+          )
       }
       if v.is_nan() || v.is_inf() {
-        fail("invalid numeric value '\{fields[idx]}' at CSV row \{r + 1}")
+        fail(
+          "invalid numeric value '\{fields[idx]}' at CSV line \{line_numbers[r]}",
+        )
       }
       row.push(v)
     }
@@ -145,7 +207,7 @@ pub fn parse_csv_features(
         skipped += 1
         continue
       } else {
-        fail("missing value at CSV row \{r + 1}")
+        fail("missing value at CSV line \{line_numbers[r]}")
       }
     }
     points.push(row)
@@ -194,6 +256,14 @@ pub fn parse_csv_features(
 ///|
 /// Executes an HDBSCAN job directly on a CSV table and a JSON options object string.
 pub fn run_csv_job(csv_text : String, options_json : String) -> String {
+  if csv_text.length() > 32 * 1024 * 1024 {
+    return error_json("BudgetExceeded", "CSV input exceeds 32 MiB size guard")
+  }
+  if options_json.length() > 1 * 1024 * 1024 {
+    return error_json(
+      "BudgetExceeded", "CSV options JSON exceeds 1 MiB size guard",
+    )
+  }
   let opts = @json.parse(options_json) catch {
     err => return error_json("ParseError", err.to_string())
   }
@@ -237,6 +307,8 @@ pub fn run_csv_job(csv_text : String, options_json : String) -> String {
     let max_cluster_size = get_opt_int_opt(obj, "max_cluster_size")
     let allow_single_cluster = get_opt_bool(obj, "allow_single_cluster", false)
     let include_dbcv = get_opt_bool(obj, "include_dbcv", true)
+    let include_centroids = get_opt_bool(obj, "include_centroids", false)
+    let budget = parse_budget(obj)
 
     let cfg = @moon_hdbscan.Config::new(
       min_cluster_size~,
@@ -248,6 +320,7 @@ pub fn run_csv_job(csv_text : String, options_json : String) -> String {
       max_cluster_size~,
       allow_single_cluster~,
       algorithm~,
+      budget~,
     )
     let model = @moon_hdbscan.fit(parsed.points, config=cfg)
     let out : Map[String, Json] = {
@@ -265,14 +338,17 @@ pub fn run_csv_job(csv_text : String, options_json : String) -> String {
       "outlier_scores": doubles_to_json(model.outlier_scores()),
       "cluster_persistence": doubles_to_json(model.cluster_persistence()),
       "medoids": ints_to_json(model.medoids()),
-      "mst_total_weight": Json::number(model.mst_total_weight()),
+      "mst_total_weight": finite_or_null(model.mst_total_weight()),
       "distance_evals": Json::number(model.distance_evals().to_double()),
+    }
+    if include_centroids {
+      out["centroids"] = Json::array(model.centroids().map(doubles_to_json))
     }
     if include_dbcv {
       let rep = model.dbcv()
       out["dbcv"] = Json::object({
         "defined": Json::boolean(rep.defined),
-        "score": Json::number(rep.score),
+        "score": finite_or_null(rep.score),
         "valid_clusters": Json::number(rep.valid_clusters.to_double()),
         "noise_count": Json::number(rep.noise_count.to_double()),
       })
