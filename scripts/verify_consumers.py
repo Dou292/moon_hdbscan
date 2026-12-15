@@ -18,6 +18,7 @@ import re
 import subprocess
 import tarfile
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -228,24 +229,36 @@ def verify_moon_package() -> str:
     return digest
 
 
-def find_dep_nodes(node: object, target_name: str, found: list[dict]) -> None:
-    if isinstance(node, dict):
-        name = str(node.get("name", ""))
-        if name == target_name:
-            found.append(node)
-        for v in node.values():
-            find_dep_nodes(v, target_name, found)
-    elif isinstance(node, list):
-        for item in node:
-            find_dep_nodes(item, target_name, found)
+def run_with_retry(cmd: list[str], cwd: Path, attempts: int = 5, delay: float = 2.0) -> subprocess.CompletedProcess[str]:
+    last_err: RuntimeError | None = None
+    for i in range(1, attempts + 1):
+        try:
+            return run(cmd, cwd=cwd)
+        except RuntimeError as err:
+            msg = str(err).lower()
+            if i < attempts and ("tls handshake eof" in msg or "client error (connect)" in msg or "receiver is gone" in msg):
+                print(f"[WARN] transient network error on attempt {i}/{attempts} for {' '.join(cmd)}; retrying in {delay:.0f}s...")
+                time.sleep(delay)
+                last_err = err
+                continue
+            raise
+    assert last_err is not None
+    raise last_err
 
 
-def verify_registry_consumer(version: str, expected_sha256: str | None = None) -> None:
-    view_out = run(["moon", "view", f"Dou292/moon_hdbscan@{version}", "--json"], cwd=REPO_ROOT).stdout
+def verify_registry_consumer(version: str, expected_sha256: str | None = None, tree_out: str | None = None) -> None:
+    view_out = run_with_retry(["moon", "view", f"Dou292/moon_hdbscan@{version}", "--json"], cwd=REPO_ROOT).stdout
     view_data = json.loads(view_out)
-    print(f"[INFO] moon view metadata keys: {sorted(view_data.keys()) if isinstance(view_data, dict) else type(view_data)}")
-    if expected_sha256 and expected_sha256.lower() in view_out.lower():
-        print(f"[PASS] Registry metadata matches local package SHA-256 {expected_sha256}")
+    assert view_data.get("status") == "success", f"moon view failed:\n{view_out}"
+    res = view_data["result"]
+    assert res.get("module") == "Dou292/moon_hdbscan" and res.get("version") == version, f"Unexpected module/version: {res}"
+    reg_checksum = res.get("metadata", {}).get("checksum", "")
+    print(f"[INFO] moon view: {res['module']}@{res['version']} yanked={res.get('yanked')} checksum={reg_checksum}")
+    if expected_sha256:
+        assert reg_checksum.lower() == expected_sha256.lower(), (
+            f"Registry checksum mismatch: got {reg_checksum}, expected {expected_sha256}"
+        )
+        print(f"[PASS] Registry metadata checksum matches local package SHA-256 {expected_sha256}")
 
     with tempfile.TemporaryDirectory(prefix="registry_consumer_moon_hdbscan_") as tmp:
         app_dir = Path(tmp) / "reg_app"
@@ -257,18 +270,20 @@ def verify_registry_consumer(version: str, expected_sha256: str | None = None) -
         )
         (app_dir / "main.mbt").write_text(CONSUMER_MAIN_MBT, encoding="utf-8")
 
-        run(["moon", "add", f"Dou292/moon_hdbscan@{version}"], cwd=app_dir)
+        run_with_retry(["moon", "add", f"Dou292/moon_hdbscan@{version}"], cwd=app_dir)
         tree_raw = run(["moon", "tree", "--json"], cwd=app_dir).stdout
+        if tree_out:
+            Path(tree_out).write_text(tree_raw, encoding="utf-8")
         tree_data = json.loads(tree_raw)
-        matches: list[dict] = []
-        find_dep_nodes(tree_data, "Dou292/moon_hdbscan", matches)
-        assert matches, f"Dou292/moon_hdbscan not found in moon tree --json:\n{tree_raw}"
-        for m in matches:
-            src = m.get("source", {})
-            kind = src.get("kind") if isinstance(src, dict) else str(src)
-            assert str(kind).lower() == "registry", f"Expected registry source, got {m}"
-            assert m.get("workspace_member") is False, f"Expected workspace_member=false, got {m}"
-        print("[PASS] moon tree --json confirmed source.kind == 'registry' and workspace_member == false")
+        assert tree_data.get("status") == "success", f"moon tree failed:\n{tree_raw}"
+        modules = tree_data.get("modules", [])
+        matches = [m for m in modules if isinstance(m, dict) and m.get("name") == "Dou292/moon_hdbscan"]
+        assert len(matches) == 1, f"Expected single Dou292/moon_hdbscan module in moon tree --json:\n{tree_raw}"
+        m = matches[0]
+        assert m.get("version") == version, f"Expected version {version}, got {m}"
+        assert m.get("source", {}).get("kind") == "registry", f"Expected registry source, got {m}"
+        assert m.get("workspace_member") is False, f"Expected workspace_member=false, got {m}"
+        print(f"[PASS] moon tree --json confirmed Dou292/moon_hdbscan@{version} source.kind=='registry', workspace_member==false")
 
         for t in TARGETS:
             run(["moon", "check", "--target", t, "--deny-warn"], cwd=app_dir)
@@ -285,7 +300,7 @@ def verify_registry_consumer(version: str, expected_sha256: str | None = None) -
             encoding="utf-8",
         )
         (readme_dir / "main.mbt").write_text(build_readme_main(), encoding="utf-8")
-        run(["moon", "add", f"Dou292/moon_hdbscan@{version}"], cwd=readme_dir)
+        run_with_retry(["moon", "add", f"Dou292/moon_hdbscan@{version}"], cwd=readme_dir)
         for t in TARGETS:
             run(["moon", "check", "--target", t, "--deny-warn"], cwd=readme_dir)
             out = run(["moon", "run", ".", "--target", t], cwd=readme_dir)
@@ -297,12 +312,19 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--registry", default=None, help="Verify exact published version from mooncakes.io")
+    parser.add_argument("--registry-only", action="store_true", help="Skip local git archive and moon package checks")
+    parser.add_argument("--expected-sha256", default=None, help="Expected published archive SHA-256")
+    parser.add_argument("--tree-out", default=None, help="Optional path to save moon tree --json output")
     args = parser.parse_args()
 
-    verify_git_archive(args.ref)
-    digest = verify_moon_package()
+    digest = args.expected_sha256
+    if not args.registry_only:
+        verify_git_archive(args.ref)
+        pkg_digest = verify_moon_package()
+        if digest is None:
+            digest = pkg_digest
     if args.registry:
-        verify_registry_consumer(args.registry, expected_sha256=digest)
+        verify_registry_consumer(args.registry, expected_sha256=digest, tree_out=args.tree_out)
     print("\nALL CONSUMER VERIFICATION LAYERS PASSED!")
 
 

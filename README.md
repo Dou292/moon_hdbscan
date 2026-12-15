@@ -92,7 +92,7 @@ python scripts/verify_cli.py
 python scripts/verify_consumers.py
 ```
 
-See [docs/CONTRACT.md](docs/CONTRACT.md) for full numerical/error/resource contracts, [docs/EVALUATION.md](docs/EVALUATION.md) for measured accuracy and scale results, and [docs/ACCEPTANCE_MATRIX.md](docs/ACCEPTANCE_MATRIX.md) for the proposal-to-acceptance traceability matrix.
+See [docs/CONTRACT.md](docs/CONTRACT.md) for full numerical/error/resource contracts, [docs/EVALUATION.md](docs/EVALUATION.md) for measured accuracy and scale results, [docs/ACCEPTANCE_MATRIX.md](docs/ACCEPTANCE_MATRIX.md) for the proposal-to-acceptance traceability matrix, and [docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md) for the `0.1.0` `mooncakes.io` publication record.
 
 ## License & Provenance
 
