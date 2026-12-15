@@ -20,10 +20,10 @@ Zero external runtime dependencies · Zero FFI · Cross-verified on **`native`**
 
 ## Installation
 
-Add `Dou292/moon_hdbscan` from `mooncakes.io` (once `0.1.0` is published):
+Add `Dou292/moon_hdbscan` from `mooncakes.io`:
 
 ```bash
-moon add Dou292/moon_hdbscan
+moon add Dou292/moon_hdbscan@0.1.0
 ```
 
 Or consume a local checkout / unpacked `moon package` archive via a workspace `moon.work` and `moon.mod` (`import { "Dou292/moon_hdbscan@0.1.0" }`), then declare the package import in your `moon.pkg`:

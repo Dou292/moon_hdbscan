@@ -2,7 +2,7 @@
 
 All notable changes to `Dou292/moon_hdbscan` are documented in this file.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-15
 
 ### Added
 - Initial project setup for `Dou292/moon_hdbscan` with Apache-2.0 license and pinned cross-backend CI (`native`, `js`, `wasm-gc`, Linux + Windows).
