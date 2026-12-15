@@ -92,7 +92,7 @@ python scripts/verify_cli.py
 python scripts/verify_consumers.py
 ```
 
-See [docs/CONTRACT.md](docs/CONTRACT.md) for full numerical/error/resource contracts and [docs/EVALUATION.md](docs/EVALUATION.md) for measured accuracy and scale results.
+See [docs/CONTRACT.md](docs/CONTRACT.md) for full numerical/error/resource contracts, [docs/EVALUATION.md](docs/EVALUATION.md) for measured accuracy and scale results, and [docs/ACCEPTANCE_MATRIX.md](docs/ACCEPTANCE_MATRIX.md) for the proposal-to-acceptance traceability matrix.
 
 ## License & Provenance
 
