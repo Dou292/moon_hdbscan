@@ -109,7 +109,8 @@ fn compute_core_distances_precomputed(
     let mut cnt = 0
     let row = matrix[i]
     for j = 0; j < n; j = j + 1 {
-      cnt = bounded_k_push(heap, cnt, k, row[j])
+      let d = if i == j { 0.0 } else { 0.5 * (row[j] + matrix[j][i]) }
+      cnt = bounded_k_push(heap, cnt, k, d)
       reads += 1L
     }
     core[i] = heap[0]
@@ -195,8 +196,9 @@ fn build_mst_prim_features(
         continue
       }
       let cur_min = min_edge[w]
-      // Exact lower bound: mreach(best_v, w) >= max(cb, core[w]).
-      if cb > cur_min || core[w] > cur_min {
+      // Exact lower bound: mreach(best_v, w) >= max(cb, core[w]); equal-weight ties require best_v < parent[w].
+      let core_lb = if cb >= core[w] { cb } else { core[w] }
+      if core_lb > cur_min || (core_lb == cur_min && best_v >= parent[w]) {
         continue
       }
       let d = raw_distance(pb, points[w], metric)
@@ -234,7 +236,8 @@ fn build_mst_prim_precomputed(
   let row0 = matrix[0]
   let c0 = core[0]
   for v = 1; v < n; v = v + 1 {
-    min_edge[v] = mutual_reachability(c0, core[v], row0[v], inv_alpha)
+    let d0v = 0.5 * (row0[v] + matrix[v][0])
+    min_edge[v] = mutual_reachability(c0, core[v], d0v, inv_alpha)
     reads += 1L
     parent[v] = 0
   }
@@ -269,10 +272,12 @@ fn build_mst_prim_precomputed(
         continue
       }
       let cur_min = min_edge[w]
-      if cb > cur_min || core[w] > cur_min {
+      let core_lb = if cb >= core[w] { cb } else { core[w] }
+      if core_lb > cur_min || (core_lb == cur_min && best_v >= parent[w]) {
         continue
       }
-      let mr = mutual_reachability(cb, core[w], row_b[w], inv_alpha)
+      let dbw = 0.5 * (row_b[w] + matrix[w][best_v])
+      let mr = mutual_reachability(cb, core[w], dbw, inv_alpha)
       reads += 1L
       if mr < cur_min || (mr == cur_min && best_v < parent[w]) {
         min_edge[w] = mr

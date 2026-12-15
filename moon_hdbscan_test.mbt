@@ -698,3 +698,114 @@ test "max_cluster_size prevents oversized parent selection in EOM" {
     assert_true(c <= 8)
   }
 }
+
+///|
+test "metrics avoid overflow and underflow on extreme magnitudes across Prim and KdTreeBoruvka" {
+  // Cosine distance on ~1e200 and ~1e-200 vectors must stay finite and exact.
+  let cos_hi_same = @moon_hdbscan.pairwise_distance(
+    [3.0e200, 4.0e200],
+    [6.0e200, 8.0e200],
+    Cosine,
+  )
+  assert_true(!cos_hi_same.is_nan() && !cos_hi_same.is_inf())
+  assert_true(approx_eq(cos_hi_same, 0.0, 1.0e-12))
+
+  let cos_hi_opp = @moon_hdbscan.pairwise_distance(
+    [1.0e200, -1.0e200],
+    [-2.0e200, 2.0e200],
+    Cosine,
+  )
+  assert_true(approx_eq(cos_hi_opp, 2.0, 1.0e-12))
+
+  let cos_lo = @moon_hdbscan.pairwise_distance(
+    [1.0e-200, 0.0],
+    [0.0, 2.0e-200],
+    Cosine,
+  )
+  assert_true(approx_eq(cos_lo, 1.0, 1.0e-12))
+
+  // Euclidean & Minkowski(10.0) on extreme magnitudes must not overflow to +Inf or underflow to 0.
+  let euc_hi = @moon_hdbscan.pairwise_distance(
+    [0.0, 0.0],
+    [3.0e200, 4.0e200],
+    Euclidean,
+  )
+  assert_true(!euc_hi.is_inf() && (euc_hi / 5.0e200 - 1.0).abs() < 1.0e-12)
+
+  let euc_lo = @moon_hdbscan.pairwise_distance(
+    [0.0, 0.0],
+    [3.0e-200, 4.0e-200],
+    Euclidean,
+  )
+  assert_true(euc_lo > 0.0 && (euc_lo / 5.0e-200 - 1.0).abs() < 1.0e-12)
+
+  let mink_hi = @moon_hdbscan.pairwise_distance(
+    [0.0, 0.0],
+    [1.0e40, 1.0e40],
+    Minkowski(10.0),
+  )
+  let expected_mink = 1.0e40 * @math.pow(2.0, 0.1)
+  assert_true(
+    !mink_hi.is_inf() && (mink_hi / expected_mink - 1.0).abs() < 1.0e-12,
+  )
+
+  // Full Prim vs KdTreeBoruvka fit at 1e200 scale with 28 points (> leaf_size=24) so
+  // both point_to_box_dist and box_to_box_dist overflow-rescaling paths execute.
+  let s = 1.0e200
+  let pts : Array[Array[Double]] = []
+  for i = 0; i < 13; i = i + 1 {
+    let f = i.to_double() * 0.01 * s
+    pts.push([f, (i % 3).to_double() * 0.01 * s])
+  }
+  for i = 0; i < 13; i = i + 1 {
+    let f = i.to_double() * 0.01 * s
+    pts.push([5.0 * s + f, 5.0 * s + (i % 3).to_double() * 0.01 * s])
+  }
+  pts.push([20.0 * s, 20.0 * s])
+  pts.push([-15.0 * s, 20.0 * s])
+  let m_prim = @moon_hdbscan.fit(
+    pts,
+    config=@moon_hdbscan.Config::new(
+      min_cluster_size=5,
+      min_samples=Some(3),
+      algorithm=Prim,
+    ),
+  )
+  let m_kd = @moon_hdbscan.fit(
+    pts,
+    config=@moon_hdbscan.Config::new(
+      min_cluster_size=5,
+      min_samples=Some(3),
+      algorithm=KdTreeBoruvka,
+    ),
+  )
+  assert_eq(m_prim.n_clusters(), 2)
+  assert_eq(m_kd.n_clusters(), 2)
+  assert_eq(m_prim.labels()[26], -1)
+  assert_eq(m_kd.labels()[26], -1)
+  assert_eq(m_prim.labels()[27], -1)
+  assert_eq(m_kd.labels()[27], -1)
+  assert_true(
+    (m_prim.mst_total_weight() / m_kd.mst_total_weight() - 1.0).abs() < 1.0e-12,
+  )
+}
+
+///|
+test "fit_precomputed is invariant under transpose for tolerance-level asymmetry" {
+  let eps = 4.0e-13
+  let m = [
+    [0.0, 0.1, 0.1 + eps, 4.0, 4.0 - eps, 4.0],
+    [0.1 + eps, 0.0, 0.1, 4.0, 4.0, 4.0 + eps],
+    [0.1, 0.1 + eps, 0.0, 4.0 + eps, 4.0, 4.0],
+    [4.0 - eps, 4.0, 4.0, 0.0, 0.2, 0.2 + eps],
+    [4.0, 4.0 + eps, 4.0, 0.2 + eps, 0.0, 0.2],
+    [4.0, 4.0, 4.0 - eps, 0.2, 0.2 + eps, 0.0],
+  ]
+  let mt = Array::makei(6, fn(i) { Array::makei(6, fn(j) { m[j][i] }) })
+  let cfg = @moon_hdbscan.Config::new(min_cluster_size=3, min_samples=Some(2))
+  let r1 = @moon_hdbscan.fit_precomputed(m, config=cfg)
+  let r2 = @moon_hdbscan.fit_precomputed(mt, config=cfg)
+  assert_eq(r1.labels(), r2.labels())
+  assert_eq(r1.core_distances(), r2.core_distances())
+  assert_true(approx_eq(r1.mst_total_weight(), r2.mst_total_weight(), 0.0))
+}

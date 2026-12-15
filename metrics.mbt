@@ -148,6 +148,165 @@ pub fn pairwise_distance(
 }
 
 ///|
+/// Computes overflow/underflow-safe Euclidean distance between validated equal-length vectors.
+/// Uses a fast unscaled single pass for normal magnitudes and rescales by max |diff| only near
+/// IEEE-754 overflow or underflow boundaries.
+fn euclidean_distance(a : Array[Double], b : Array[Double]) -> Double {
+  let d = a.length()
+  let mut sum = 0.0
+  let mut has_nonzero = false
+  for i = 0; i < d; i = i + 1 {
+    let diff = (a[i] - b[i]).abs()
+    if diff > 0.0 {
+      has_nonzero = true
+      sum += diff * diff
+    }
+  }
+  if !has_nonzero {
+    return 0.0
+  }
+  if !sum.is_inf() && sum >= 1.0e-280 {
+    return sum.sqrt()
+  }
+  let mut scale = 0.0
+  for i = 0; i < d; i = i + 1 {
+    let diff = (a[i] - b[i]).abs()
+    if diff > scale {
+      scale = diff
+    }
+  }
+  if scale == 0.0 || scale.is_inf() {
+    return scale
+  }
+  let mut scaled_sum = 0.0
+  for i = 0; i < d; i = i + 1 {
+    let r = (a[i] - b[i]).abs() / scale
+    scaled_sum += r * r
+  }
+  scale * scaled_sum.sqrt()
+}
+
+///|
+/// Computes overflow/underflow-safe Minkowski(p) distance (p >= 1) between validated equal-length vectors.
+fn minkowski_distance(
+  a : Array[Double],
+  b : Array[Double],
+  p : Double,
+) -> Double {
+  let d = a.length()
+  let mut sum = 0.0
+  let mut has_nonzero = false
+  for i = 0; i < d; i = i + 1 {
+    let diff = (a[i] - b[i]).abs()
+    if diff > 0.0 {
+      has_nonzero = true
+      sum += @math.pow(diff, p)
+    }
+  }
+  if !has_nonzero {
+    return 0.0
+  }
+  if !sum.is_inf() && sum >= 1.0e-280 {
+    return @math.pow(sum, 1.0 / p)
+  }
+  let mut scale = 0.0
+  for i = 0; i < d; i = i + 1 {
+    let diff = (a[i] - b[i]).abs()
+    if diff > scale {
+      scale = diff
+    }
+  }
+  if scale == 0.0 || scale.is_inf() {
+    return scale
+  }
+  let mut scaled_sum = 0.0
+  for i = 0; i < d; i = i + 1 {
+    let diff = (a[i] - b[i]).abs()
+    if diff > 0.0 {
+      scaled_sum += @math.pow(diff / scale, p)
+    }
+  }
+  scale * @math.pow(scaled_sum, 1.0 / p)
+}
+
+///|
+/// Computes overflow/underflow-safe Cosine distance clamped to `[0.0, 2.0]`.
+fn cosine_distance(a : Array[Double], b : Array[Double]) -> Double {
+  let d = a.length()
+  let mut dot = 0.0
+  let mut na = 0.0
+  let mut nb = 0.0
+  let mut a_nz = false
+  let mut b_nz = false
+  for i = 0; i < d; i = i + 1 {
+    let ai = a[i]
+    let bi = b[i]
+    if ai != 0.0 {
+      a_nz = true
+    }
+    if bi != 0.0 {
+      b_nz = true
+    }
+    dot += ai * bi
+    na += ai * ai
+    nb += bi * bi
+  }
+  if !a_nz && !b_nz {
+    return 0.0
+  }
+  if !a_nz || !b_nz {
+    return 1.0
+  }
+  if !na.is_inf() &&
+    !nb.is_inf() &&
+    !dot.is_inf() &&
+    !dot.is_nan() &&
+    na >= 1.0e-280 &&
+    nb >= 1.0e-280 {
+    let dn = na.sqrt() * nb.sqrt()
+    if !dn.is_inf() && dn > 0.0 {
+      let dist = 1.0 - dot / dn
+      return if dist < 0.0 { 0.0 } else if dist > 2.0 { 2.0 } else { dist }
+    }
+  }
+  // Rescale each vector by its L-infinity norm so dot / (||a|| * ||b||) cannot overflow or underflow.
+  let mut sa = 0.0
+  let mut sb = 0.0
+  for i = 0; i < d; i = i + 1 {
+    let aa = a[i].abs()
+    let bb = b[i].abs()
+    if aa > sa {
+      sa = aa
+    }
+    if bb > sb {
+      sb = bb
+    }
+  }
+  let mut sdot = 0.0
+  let mut sna = 0.0
+  let mut snb = 0.0
+  for i = 0; i < d; i = i + 1 {
+    let ai = a[i] / sa
+    let bi = b[i] / sb
+    sdot += ai * bi
+    sna += ai * ai
+    snb += bi * bi
+  }
+  let sdenom = sna.sqrt() * snb.sqrt()
+  if sdenom <= 0.0 {
+    return 1.0
+  }
+  let dist = 1.0 - sdot / sdenom
+  if dist < 0.0 {
+    0.0
+  } else if dist > 2.0 {
+    2.0
+  } else {
+    dist
+  }
+}
+
+///|
 /// Fast unchecked pairwise distance kernel for already-validated equal-length vectors.
 fn raw_distance(
   a : Array[Double],
@@ -156,14 +315,7 @@ fn raw_distance(
 ) -> Double {
   let d = a.length()
   match metric {
-    Euclidean => {
-      let mut sum = 0.0
-      for i = 0; i < d; i = i + 1 {
-        let diff = a[i] - b[i]
-        sum += diff * diff
-      }
-      sum.sqrt()
-    }
+    Euclidean => euclidean_distance(a, b)
     SquaredEuclidean => {
       let mut sum = 0.0
       for i = 0; i < d; i = i + 1 {
@@ -189,33 +341,7 @@ fn raw_distance(
       }
       best
     }
-    Cosine => {
-      let mut dot = 0.0
-      let mut na = 0.0
-      let mut nb = 0.0
-      for i = 0; i < d; i = i + 1 {
-        let ai = a[i]
-        let bi = b[i]
-        dot += ai * bi
-        na += ai * ai
-        nb += bi * bi
-      }
-      if na == 0.0 && nb == 0.0 {
-        0.0
-      } else if na == 0.0 || nb == 0.0 {
-        1.0
-      } else {
-        let denom = (na * nb).sqrt()
-        let dist = 1.0 - dot / denom
-        if dist < 0.0 {
-          0.0
-        } else if dist > 2.0 {
-          2.0
-        } else {
-          dist
-        }
-      }
-    }
+    Cosine => cosine_distance(a, b)
     Minkowski(p) =>
       if p == 1.0 {
         let mut sum = 0.0
@@ -224,19 +350,9 @@ fn raw_distance(
         }
         sum
       } else if p == 2.0 {
-        let mut sum = 0.0
-        for i = 0; i < d; i = i + 1 {
-          let diff = a[i] - b[i]
-          sum += diff * diff
-        }
-        sum.sqrt()
+        euclidean_distance(a, b)
       } else {
-        let mut sum = 0.0
-        for i = 0; i < d; i = i + 1 {
-          let diff = (a[i] - b[i]).abs()
-          sum += @math.pow(diff, p)
-        }
-        @math.pow(sum, 1.0 / p)
+        minkowski_distance(a, b, p)
       }
   }
 }

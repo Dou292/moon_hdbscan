@@ -215,6 +215,7 @@ fn point_to_box_dist(
   match metric {
     Euclidean => {
       let mut sum = 0.0
+      let mut has_nonzero = false
       for j = 0; j < dim; j = j + 1 {
         let v = pt[j]
         let gap = if v < bmin[j] {
@@ -224,9 +225,38 @@ fn point_to_box_dist(
         } else {
           0.0
         }
-        sum += gap * gap
+        if gap > 0.0 {
+          has_nonzero = true
+          sum += gap * gap
+        }
       }
-      sum.sqrt()
+      if !has_nonzero {
+        0.0
+      } else if !sum.is_inf() && sum >= 1.0e-280 {
+        sum.sqrt()
+      } else {
+        let scale = point_to_box_dist(pt, node, dim, Chebyshev)
+        if scale == 0.0 || scale.is_inf() {
+          scale
+        } else {
+          let mut ssum = 0.0
+          for j = 0; j < dim; j = j + 1 {
+            let v = pt[j]
+            let gap = if v < bmin[j] {
+              bmin[j] - v
+            } else if v > bmax[j] {
+              v - bmax[j]
+            } else {
+              0.0
+            }
+            if gap > 0.0 {
+              let r = gap / scale
+              ssum += r * r
+            }
+          }
+          scale * ssum.sqrt()
+        }
+      }
     }
     SquaredEuclidean => {
       let mut sum = 0.0
@@ -282,6 +312,7 @@ fn point_to_box_dist(
         point_to_box_dist(pt, node, dim, Euclidean)
       } else {
         let mut sum = 0.0
+        let mut has_nonzero = false
         for j = 0; j < dim; j = j + 1 {
           let v = pt[j]
           let gap = if v < bmin[j] {
@@ -292,10 +323,36 @@ fn point_to_box_dist(
             0.0
           }
           if gap > 0.0 {
+            has_nonzero = true
             sum += @math.pow(gap, p)
           }
         }
-        @math.pow(sum, 1.0 / p)
+        if !has_nonzero {
+          0.0
+        } else if !sum.is_inf() && sum >= 1.0e-280 {
+          @math.pow(sum, 1.0 / p)
+        } else {
+          let scale = point_to_box_dist(pt, node, dim, Chebyshev)
+          if scale == 0.0 || scale.is_inf() {
+            scale
+          } else {
+            let mut ssum = 0.0
+            for j = 0; j < dim; j = j + 1 {
+              let v = pt[j]
+              let gap = if v < bmin[j] {
+                bmin[j] - v
+              } else if v > bmax[j] {
+                v - bmax[j]
+              } else {
+                0.0
+              }
+              if gap > 0.0 {
+                ssum += @math.pow(gap / scale, p)
+              }
+            }
+            scale * @math.pow(ssum, 1.0 / p)
+          }
+        }
       }
     Cosine => 0.0
   }
@@ -316,6 +373,7 @@ fn box_to_box_dist(
   match metric {
     Euclidean => {
       let mut sum = 0.0
+      let mut has_nonzero = false
       for j = 0; j < dim; j = j + 1 {
         let gap = if amax[j] < bmin[j] {
           bmin[j] - amax[j]
@@ -324,9 +382,37 @@ fn box_to_box_dist(
         } else {
           0.0
         }
-        sum += gap * gap
+        if gap > 0.0 {
+          has_nonzero = true
+          sum += gap * gap
+        }
       }
-      sum.sqrt()
+      if !has_nonzero {
+        0.0
+      } else if !sum.is_inf() && sum >= 1.0e-280 {
+        sum.sqrt()
+      } else {
+        let scale = box_to_box_dist(a, b, dim, Chebyshev)
+        if scale == 0.0 || scale.is_inf() {
+          scale
+        } else {
+          let mut ssum = 0.0
+          for j = 0; j < dim; j = j + 1 {
+            let gap = if amax[j] < bmin[j] {
+              bmin[j] - amax[j]
+            } else if bmax[j] < amin[j] {
+              amin[j] - bmax[j]
+            } else {
+              0.0
+            }
+            if gap > 0.0 {
+              let r = gap / scale
+              ssum += r * r
+            }
+          }
+          scale * ssum.sqrt()
+        }
+      }
     }
     SquaredEuclidean => {
       let mut sum = 0.0
@@ -379,6 +465,7 @@ fn box_to_box_dist(
         box_to_box_dist(a, b, dim, Euclidean)
       } else {
         let mut sum = 0.0
+        let mut has_nonzero = false
         for j = 0; j < dim; j = j + 1 {
           let gap = if amax[j] < bmin[j] {
             bmin[j] - amax[j]
@@ -388,10 +475,35 @@ fn box_to_box_dist(
             0.0
           }
           if gap > 0.0 {
+            has_nonzero = true
             sum += @math.pow(gap, p)
           }
         }
-        @math.pow(sum, 1.0 / p)
+        if !has_nonzero {
+          0.0
+        } else if !sum.is_inf() && sum >= 1.0e-280 {
+          @math.pow(sum, 1.0 / p)
+        } else {
+          let scale = box_to_box_dist(a, b, dim, Chebyshev)
+          if scale == 0.0 || scale.is_inf() {
+            scale
+          } else {
+            let mut ssum = 0.0
+            for j = 0; j < dim; j = j + 1 {
+              let gap = if amax[j] < bmin[j] {
+                bmin[j] - amax[j]
+              } else if bmax[j] < amin[j] {
+                amin[j] - bmax[j]
+              } else {
+                0.0
+              }
+              if gap > 0.0 {
+                ssum += @math.pow(gap / scale, p)
+              }
+            }
+            scale * @math.pow(ssum, 1.0 / p)
+          }
+        }
       }
     Cosine => 0.0
   }

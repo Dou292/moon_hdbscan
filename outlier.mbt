@@ -64,18 +64,18 @@ fn compute_all_points_core_distances(
   members : Array[Int],
   dim : Int,
   metric : Metric,
-) -> Array[Double] {
+) -> (Array[Double], Array[Array[Double]]) {
   let m = members.length()
   let core = Array::make(m, 0.0)
+  let dists = Array::makei(m, fn(_) { Array::make(m, 0.0) })
   if m <= 1 {
-    return core
+    return (core, dists)
   }
   let d_dbl = dim.to_double()
   let inv_d = 1.0 / d_dbl
   let denom = (m - 1).to_double()
 
-  // Precompute intra-cluster pairwise distances (symmetric m x m).
-  let dists = Array::makei(m, fn(_) { Array::make(m, 0.0) })
+  // Precompute intra-cluster pairwise distances (symmetric m x m) once for both core distances and Prim MST.
   for i = 0; i < m; i = i + 1 {
     let pi = points[members[i]]
     for j = i + 1; j < m; j = j + 1 {
@@ -108,18 +108,17 @@ fn compute_all_points_core_distances(
     // (sum_pow / (m - 1))^(-1 / D) * d_min = d_min * ((m - 1) / sum_pow)^(1 / D)
     core[i] = d_min * @math.pow(denom / sum_pow, inv_d)
   }
-  core
+  (core, dists)
 }
 
 ///|
-/// Computes cluster internal MST, internal nodes (degree >= 2), and DSC (Density Sparseness of Cluster).
+/// Computes cluster internal MST, internal nodes (degree >= 2), and DSC (Density Sparseness of Cluster)
+/// by reusing the precomputed symmetric intra-cluster distance matrix `dists`.
 fn cluster_dsc_and_internal_nodes(
-  points : Array[Array[Double]],
-  members : Array[Int],
+  dists : Array[Array[Double]],
   apt_core : Array[Double],
-  metric : Metric,
 ) -> (Double, Array[Int]) {
-  let m = members.length()
+  let m = apt_core.length()
   if m <= 1 {
     return (0.0, Array::makei(m, fn(i) { i }))
   }
@@ -143,13 +142,13 @@ fn cluster_dsc_and_internal_nodes(
   }
 
   in_tree[root] = true
-  let p0 = points[members[root]]
+  let row_root = dists[root]
   let c0 = apt_core[root]
   for v = 0; v < m; v = v + 1 {
     if v == root {
       continue
     }
-    let d = raw_distance(p0, points[members[v]], metric)
+    let d = row_root[v]
     min_w[v] = mutual_reachability(c0, apt_core[v], d, 1.0)
     min_raw[v] = d
     parent[v] = root
@@ -176,7 +175,7 @@ fn cluster_dsc_and_internal_nodes(
     edge_v.push(best_v)
     edge_w.push(best_w)
 
-    let pb = points[members[best_v]]
+    let row_b = dists[best_v]
     let cb = apt_core[best_v]
     for w = 0; w < m; w = w + 1 {
       if in_tree[w] {
@@ -185,7 +184,7 @@ fn cluster_dsc_and_internal_nodes(
       if cb > min_w[w] || apt_core[w] > min_w[w] {
         continue
       }
-      let d = raw_distance(pb, points[members[w]], metric)
+      let d = row_b[w]
       let mr = mutual_reachability(cb, apt_core[w], d, 1.0)
       if mr < min_w[w] || (mr == min_w[w] && d < min_raw[w]) {
         min_w[w] = mr
@@ -325,10 +324,10 @@ pub fn dbcv(
 
   for c = 0; c < k; c = c + 1 {
     let members = valid_members[c]
-    let core = compute_all_points_core_distances(points, members, d, metric)
-    let (dsc_val, reps) = cluster_dsc_and_internal_nodes(
-      points, members, core, metric,
+    let (core, dists) = compute_all_points_core_distances(
+      points, members, d, metric,
     )
+    let (dsc_val, reps) = cluster_dsc_and_internal_nodes(dists, core)
     apt_cores.push(core)
     dsc_arr.push(dsc_val)
     internal_reps.push(reps)
