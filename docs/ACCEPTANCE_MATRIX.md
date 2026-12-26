@@ -1,4 +1,4 @@
-# Proposal-to-Acceptance Traceability Matrix (`0.1.0`)
+# Proposal-to-Acceptance Traceability Matrix (`0.1.1`)
 
 This document maps every core commitment in the approved `Dou292/moon_hdbscan` project proposal directly to its public API / entry point, automated verification command, and current status so final acceptance can verify 100% of promised items without omission.
 
@@ -36,5 +36,5 @@ The following items were explicitly excluded from `0.1.0` in the approved propos
 | 5 | CI covering check, build, and test | `.github/workflows/ci.yml`: Linux (`native`/`js`/`wasm-gc`), Windows (`native`/`js`/CLI), Integration (MBTI/CLI/README/consumers), Differential (`scikit-learn 1.6.1` + Stage 2) | Verified |
 | 6 | At least one runnable example | `examples/multidensity_basic`, `examples/precomputed_leaf`, `examples/online_predict`, plus `cmd/main` (all executed in CI) | Verified |
 | 7 | Comprehensive tests covering core paths | 24 MoonBit tests × 3 targets (`--deny-warn`, `87.2%` core branch coverage), 11 CLI tests, 17 `scikit-learn` differential cases, 50 `Prim`/`KdTreeBoruvka` MST cases, 10-config 1,000-query predict equivalence, GLOSH/DBCV/Predict/tamper checks | Verified |
-| 8 | Published to `mooncakes.io` | Published `Dou292/moon_hdbscan@0.1.0` (`200 OK`, tag `v0.1.0` at `f11d8a2`, SHA-256 `d23c415b72b49b5ab173e0e3822046860cb589d0446d276ce04af760efd2066d`); isolated `moon add` + `moon tree --json` + 3-target consumer & README verified in `docs/RELEASE_EVIDENCE.md` | Verified |
+| 8 | Published to `mooncakes.io` | Published `Dou292/moon_hdbscan@0.1.0` (`v0.1.0` @ `f11d8a2`) and `Dou292/moon_hdbscan@0.1.1` (`200 OK`, tag `v0.1.1` @ `032f042`, SHA-256 `ddbdc0e6cae6f3a518718dfe461e8ce5b2a0359b2f646524d32646542cb416c7`); isolated `moon add` + `moon tree --json` + 3-target consumer & README verified in `docs/RELEASE_EVIDENCE.md` | Verified |
 | 9 | OSI-approved license & provenance compliance | `LICENSE` (`Apache-2.0`), `THIRD_PARTY.md`, `AI_USAGE.md`, `datasets/MANIFEST.md` (`CC0-1.0` Palmer Penguins, `CC BY 4.0` Iris/Wine) | Verified |
