@@ -148,13 +148,21 @@ def build_readme_main() -> str:
     )
 
 
+def read_mod_version(mod_dir: Path) -> str:
+    text = (mod_dir / "moon.mod").read_text(encoding="utf-8")
+    m = re.search(r'^version\s*=\s*"([^"]+)"', text, flags=re.MULTILINE)
+    assert m, f"Could not parse version from {mod_dir / 'moon.mod'}"
+    return m.group(1)
+
+
 def run_local_path_consumer(dep_dir: Path, label: str) -> None:
+    dep_version = read_mod_version(dep_dir)
     with tempfile.TemporaryDirectory(prefix=f"consumer_{label}_") as tmp:
         work_dir = Path(tmp)
         app_dir = work_dir / "app"
         app_dir.mkdir()
         (app_dir / "moon.mod").write_text(
-            'name = "example/consumer_check"\nversion = "0.1.0"\n\nimport {\n  "Dou292/moon_hdbscan@0.1.0",\n}\n',
+            f'name = "example/consumer_check"\nversion = "0.1.0"\n\nimport {{\n  "Dou292/moon_hdbscan@{dep_version}",\n}}\n',
             encoding="utf-8",
         )
         (work_dir / "moon.work").write_text(

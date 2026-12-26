@@ -164,3 +164,82 @@ test "parse_csv_features handles UTF-8 BOM, RFC 4180 quotes, row-1 missing auto-
     _ => fail("expected BudgetExceeded JSON")
   }
 }
+
+///|
+test "run_json_job and run_csv_job cover precomputed, optional outputs, all metrics, and error kinds" {
+  // Precomputed distance_matrix + include_mst + include_condensed
+  let prec_job =
+    #|{"min_cluster_size":3,"min_samples":2,"selection_method":"leaf","algorithm":"prim","include_mst":true,"include_condensed":true,"distance_matrix":[[0,0.1,0.1,5,5,5],[0.1,0,0.1,5,5,5],[0.1,0.1,0,5,5,5],[5,5,5,0,0.1,0.1],[5,5,5,0.1,0,0.1],[5,5,5,0.1,0.1,0]]}
+  match @json.parse(@io.run_json_job(prec_job)) {
+    Object(m) => {
+      assert_eq(m.get("ok"), Some(Json::boolean(true)))
+      assert_eq(m.get("n_clusters"), Some(Json::number(2.0)))
+      assert_true(m.get("mst_edges") is Some(Array(_)))
+      assert_true(m.get("condensed_tree") is Some(Array(_)))
+    }
+    _ => fail("expected ok precomputed JSON")
+  }
+
+  // Feature job with include_dbcv + predict_points across all 6 metric strings
+  let metrics = [
+    "\"euclidean\"", "\"squared_euclidean\"", "\"manhattan\"", "\"chebyshev\"", "\"cosine\"",
+    "\"minkowski\",\"p\":3.0",
+  ]
+  for m_str in metrics {
+    let j = "{\"min_cluster_size\":3,\"min_samples\":3,\"metric\":" +
+      m_str +
+      ",\"include_dbcv\":true,\"points\":[[1,0.1],[1.05,0.1],[1,0.15],[1.05,0.15],[0.1,5],[0.1,5.05],[0.15,5],[0.15,5.05]],\"predict_points\":[[1.02,0.12]]}"
+    match @json.parse(@io.run_json_job(j)) {
+      Object(obj) => {
+        assert_eq(obj.get("ok"), Some(Json::boolean(true)))
+        assert_true(obj.get("dbcv") is Some(Object(_)))
+        assert_true(obj.get("predictions") is Some(Array(_)))
+      }
+      _ => fail("expected ok JSON for metric \{m_str}")
+    }
+  }
+
+  // ParseError, root non-object, unsupported metric/selection/algorithm
+  match @json.parse(@io.run_json_job("{broken")) {
+    Object(m) =>
+      assert_eq(m.get("error_kind"), Some(Json::string("ParseError")))
+    _ => fail("expected ParseError")
+  }
+  match @json.parse(@io.run_json_job("[1,2,3]")) {
+    Object(m) =>
+      assert_eq(m.get("error_kind"), Some(Json::string("InvalidInput")))
+    _ => fail("expected InvalidInput for array root")
+  }
+  for
+    bad_job in [
+      "{\"points\":[[0],[1]],\"metric\":\"hamming\"}", "{\"points\":[[0],[1]],\"selection_method\":\"unknown\"}",
+      "{\"points\":[[0],[1]],\"algorithm\":\"ball_tree\"}", "{\"points\":[[0],[1]],\"budget\":42}",
+      "{}",
+    ] {
+    match @json.parse(@io.run_json_job(bad_job)) {
+      Object(m) => assert_eq(m.get("ok"), Some(Json::boolean(false)))
+      _ => fail("expected error JSON for \{bad_job}")
+    }
+  }
+
+  // CSV without header + constant column z-score standardization (zero std_dev -> 0.0)
+  let no_hdr = "0.0,5.0\n0.1,5.0\n0.0,5.0\n0.1,5.0\n8.0,5.0\n8.1,5.0\n8.0,5.0\n8.1,5.0\n"
+  let cres = @io.run_csv_job(
+    no_hdr, "{\"has_header\":false,\"standardize\":true,\"min_cluster_size\":3,\"min_samples\":3,\"include_centroids\":true}",
+  )
+  match @json.parse(cres) {
+    Object(m) => {
+      assert_eq(m.get("ok"), Some(Json::boolean(true)))
+      assert_eq(m.get("n_clusters"), Some(Json::number(2.0)))
+      assert_true(m.get("centroids") is Some(Array(_)))
+    }
+    _ => fail("expected ok no-header CSV job")
+  }
+
+  // Invalid CSV options JSON -> ParseError
+  match @json.parse(@io.run_csv_job("x\n1\n", "{bad")) {
+    Object(m) =>
+      assert_eq(m.get("error_kind"), Some(Json::string("ParseError")))
+    _ => fail("expected ParseError on CSV options")
+  }
+}

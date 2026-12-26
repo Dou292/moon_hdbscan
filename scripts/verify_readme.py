@@ -21,7 +21,15 @@ def run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return p
 
 
+def read_mod_version(mod_dir: Path) -> str:
+    text = (mod_dir / "moon.mod").read_text(encoding="utf-8")
+    m = re.search(r'^version\s*=\s*"([^"]+)"', text, flags=re.MULTILINE)
+    assert m, f"Could not parse version from {mod_dir / 'moon.mod'}"
+    return m.group(1)
+
+
 def main() -> None:
+    dep_version = read_mod_version(REPO_ROOT)
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     blocks = re.findall(r"```moonbit\s*\n(.*?)```", readme, flags=re.DOTALL)
     assert blocks, "No ```moonbit``` example block found in README.md"
@@ -52,7 +60,7 @@ def main() -> None:
             encoding="utf-8",
         )
         (app_dir / "moon.mod").write_text(
-            'name = "example/readme_check"\nversion = "0.1.0"\n\nimport {\n  "Dou292/moon_hdbscan@0.1.0",\n}\n',
+            f'name = "example/readme_check"\nversion = "0.1.0"\n\nimport {{\n  "Dou292/moon_hdbscan@{dep_version}",\n}}\n',
             encoding="utf-8",
         )
         (app_dir / "moon.pkg").write_text(

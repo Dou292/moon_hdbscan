@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from scipy.sparse.csgraph import minimum_spanning_tree
 from sklearn.cluster import DBSCAN, HDBSCAN, KMeans
-from sklearn.datasets import load_iris, load_wine, make_moons
+from sklearn.datasets import load_breast_cancer, load_iris, load_wine, make_moons
 from sklearn.metrics import adjusted_rand_score, pairwise_distances
 from sklearn.preprocessing import StandardScaler
 
@@ -85,17 +85,22 @@ def verify_case(
     min_cluster_size: int = 5,
     min_samples: int | None = None,
     metric: str = "euclidean",
+    p: float | None = None,
     selection_method: str = "eom",
     cluster_selection_epsilon: float = 0.0,
     allow_single_cluster: bool = False,
     max_cluster_size: int | None = None,
     alpha: float = 1.0,
     precomputed: bool = False,
+    expected_algorithm: str | None = None,
     prob_tol: float = 1e-10,
     require_exact_ari: bool = True,
 ) -> dict:
     sk_metric = "manhattan" if metric == "manhattan" else metric
-    D = pairwise_distances(X, metric=sk_metric)
+    if metric == "minkowski" and p is not None:
+        D = pairwise_distances(X, metric="minkowski", p=p)
+    else:
+        D = pairwise_distances(X, metric=sk_metric)
 
     eff_ms = min_samples if min_samples is not None else min_cluster_size
     ref_core = np.sort(D, axis=1)[:, eff_ms - 1]
@@ -111,6 +116,8 @@ def verify_case(
         "alpha": alpha,
         "include_mst": True,
     }
+    if p is not None:
+        payload["p"] = p
     if precomputed:
         payload["distance_matrix"] = D.tolist()
     else:
@@ -118,6 +125,10 @@ def verify_case(
 
     res = run_moonbit_job(payload)
     assert res["ok"] is True, f"{name}: MoonBit returned error: {res}"
+    if expected_algorithm is not None:
+        assert res["algorithm_used"] == expected_algorithm, (
+            f"{name}: expected algorithm_used={expected_algorithm}, got {res['algorithm_used']}"
+        )
 
     mbt_core = np.array(res["core_distances"], dtype=float)
     core_err = float(np.max(np.abs(mbt_core - ref_core)))
@@ -138,6 +149,8 @@ def verify_case(
         algorithm=sk_alg,
         copy=True,
     )
+    if metric == "minkowski" and p is not None and not precomputed:
+        sk_kw["metric_params"] = {"p": p}
     sk_model = HDBSCAN(**sk_kw).fit(D if precomputed else X)
     mbt_labels = np.array(res["labels"], dtype=int)
     mbt_probs = np.array(res["probabilities"], dtype=float)
@@ -188,6 +201,7 @@ def main() -> None:
     print("=== Running Dou292/moon_hdbscan vs scikit-learn 1.6.1 Differential Suite ===")
     iris = load_iris().data
     wine_std = StandardScaler().fit_transform(load_wine().data)
+    cancer_std = StandardScaler().fit_transform(load_breast_cancer().data)
     multi_x, multi_y = build_multidensity_benchmark()
 
     iris_notie = iris + np.random.default_rng(1).uniform(-1e-7, 1e-7, iris.shape)
@@ -200,8 +214,13 @@ def main() -> None:
     results.append(verify_case("iris_leaf_mcs5_notie", iris_notie, min_cluster_size=5, min_samples=5, selection_method="leaf"))
     results.append(verify_case("iris_precomputed_eom_notie", iris_notie, min_cluster_size=5, min_samples=5, precomputed=True))
     results.append(verify_case("iris_eps_0.4", iris, min_cluster_size=5, min_samples=5, cluster_selection_epsilon=0.4))
+    results.append(verify_case("iris_minkowski_p3", iris_notie, min_cluster_size=5, min_samples=5, metric="minkowski", p=3.0, expected_algorithm="kdtree_boruvka"))
+    results.append(verify_case("iris_chebyshev_eom", iris_notie, min_cluster_size=5, min_samples=5, metric="chebyshev", expected_algorithm="kdtree_boruvka"))
     results.append(verify_case("wine_std_eom_mcs8_ms4", wine_std, min_cluster_size=8, min_samples=4))
+    results.append(verify_case("wine_std_max_cluster_size_60", wine_std, min_cluster_size=8, min_samples=4, max_cluster_size=60))
     results.append(verify_case("wine_std_manhattan_leaf", wine_std, min_cluster_size=6, min_samples=4, metric="manhattan", selection_method="leaf"))
+    results.append(verify_case("wine_std_cosine_eom", wine_std, min_cluster_size=8, min_samples=4, metric="cosine", expected_algorithm="prim"))
+    results.append(verify_case("breast_cancer_30d_eom", cancer_std, min_cluster_size=10, min_samples=4, expected_algorithm="prim"))
     results.append(verify_case("multidensity_eom_mcs10_ms5", multi_x, min_cluster_size=10, min_samples=5))
     results.append(verify_case("multidensity_alpha_1.5", multi_x, min_cluster_size=10, min_samples=5, alpha=1.5))
 

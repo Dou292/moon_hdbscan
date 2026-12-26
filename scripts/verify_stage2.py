@@ -338,11 +338,66 @@ def verify_penguins_predict() -> None:
     )
 
 
+def verify_predict_prim_vs_kdtree() -> None:
+    print("\n=== 5. Exact Equivalence of KD-Tree Branch-and-Bound vs Linear Predict ===")
+    rng = np.random.default_rng(20261226)
+    configs = [
+        ("euclidean", None, 2, 1.0),
+        ("euclidean", None, 4, 1.5),
+        ("squared_euclidean", None, 3, 1.0),
+        ("manhattan", None, 3, 1.0),
+        ("chebyshev", None, 4, 1.0),
+        ("minkowski", 3.0, 3, 1.0),
+        ("euclidean", None, 2, 0.7),
+        ("manhattan", None, 5, 1.2),
+        ("chebyshev", None, 2, 1.0),
+        ("minkowski", 1.5, 4, 1.0),
+    ]
+    max_prob_err = 0.0
+    max_att_err = 0.0
+    total_queries = 0
+    for idx, (metric, p_val, dim, alpha) in enumerate(configs):
+        X, _ = make_blobs(n_samples=220, centers=4, n_features=dim, cluster_std=0.6, random_state=900 + idx)
+        noise = rng.uniform(-10.0, 10.0, size=(20, dim))
+        train = np.vstack([X[:180], noise])
+        queries = np.vstack([X[180:], rng.uniform(-15.0, 15.0, size=(60, dim))])
+        base = {
+            "points": train.tolist(),
+            "predict_points": queries.tolist(),
+            "min_cluster_size": 8,
+            "min_samples": 4,
+            "metric": metric,
+            "alpha": alpha,
+        }
+        if p_val is not None:
+            base["p"] = p_val
+        r_prim = run_moonbit_job({**base, "algorithm": "prim"})
+        r_kd = run_moonbit_job({**base, "algorithm": "kdtree_boruvka"})
+        assert r_prim["ok"] and r_kd["ok"]
+        assert r_prim["labels"] == r_kd["labels"], f"case {idx} ({metric}): train labels differ"
+        p1, p2 = r_prim["predictions"], r_kd["predictions"]
+        assert len(p1) == len(p2) == len(queries)
+        for q_i, (a, b) in enumerate(zip(p1, p2)):
+            assert a["label"] == b["label"], f"case {idx} ({metric}) query {q_i}: label {a['label']} != {b['label']}"
+            perr = abs(float(a["probability"]) - float(b["probability"]))
+            aerr = abs(float(a["attach_distance"]) - float(b["attach_distance"]))
+            assert perr <= 1e-12, f"case {idx} ({metric}) query {q_i}: prob diff {perr}"
+            assert aerr <= 1e-11 * (1.0 + abs(float(a["attach_distance"]))), f"case {idx} ({metric}) query {q_i}: attach diff {aerr}"
+            max_prob_err = max(max_prob_err, perr)
+            max_att_err = max(max_att_err, aerr)
+        total_queries += len(queries)
+    print(
+        f"[PASS] All {len(configs)} multi-metric configs ({total_queries} queries) matched linearly vs KD-Tree predict | "
+        f"max_prob_err={max_prob_err:.2e}, max_attach_err={max_att_err:.2e}"
+    )
+
+
 def main() -> None:
     verify_prim_vs_kdtree_50_cases()
     verify_pruning_and_scale()
     verify_glosh_and_dbcv()
     verify_penguins_predict()
+    verify_predict_prim_vs_kdtree()
     print("\nALL STAGE 2 INDEPENDENT ORACLES PASSED!")
 
 

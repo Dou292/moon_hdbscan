@@ -809,3 +809,316 @@ test "fit_precomputed is invariant under transpose for tolerance-level asymmetry
   assert_eq(r1.core_distances(), r2.core_distances())
   assert_true(approx_eq(r1.mst_total_weight(), r2.mst_total_weight(), 0.0))
 }
+
+///|
+test "MstAlgorithm::Auto routes strictly by metric, dimension <= 16, and n >= 64" {
+  // 64 points x 16D with Euclidean -> KdTreeBoruvka
+  let p_64_16 = Array::makei(64, fn(i) {
+    let g = if i < 32 { 0.0 } else { 10.0 }
+    Array::makei(16, fn(j) {
+      g + (i % 8).to_double() * 0.05 + j.to_double() * 0.01
+    })
+  })
+  let m1 = @moon_hdbscan.fit(
+    p_64_16,
+    config=@moon_hdbscan.Config::new(min_cluster_size=5, min_samples=Some(3)),
+  )
+  assert_eq(m1.algorithm_used(), @moon_hdbscan.KdTreeBoruvka)
+
+  // 63 points x 2D -> Prim (below n >= 64 threshold)
+  let p_63_2 = Array::makei(63, fn(i) {
+    let g = if i < 31 { 0.0 } else { 10.0 }
+    [g + (i % 7).to_double() * 0.05, (i / 7).to_double() * 0.05]
+  })
+  let m2 = @moon_hdbscan.fit(
+    p_63_2,
+    config=@moon_hdbscan.Config::new(min_cluster_size=5, min_samples=Some(3)),
+  )
+  assert_eq(m2.algorithm_used(), @moon_hdbscan.Prim)
+
+  // 64 points x 17D -> Prim (above d <= 16 threshold)
+  let p_64_17 = Array::makei(64, fn(i) {
+    let g = if i < 32 { 0.0 } else { 10.0 }
+    Array::makei(17, fn(j) {
+      g + (i % 8).to_double() * 0.05 + j.to_double() * 0.01
+    })
+  })
+  let m3 = @moon_hdbscan.fit(
+    p_64_17,
+    config=@moon_hdbscan.Config::new(min_cluster_size=5, min_samples=Some(3)),
+  )
+  assert_eq(m3.algorithm_used(), @moon_hdbscan.Prim)
+
+  // 64 points x 4D with Cosine -> Prim (non-Minkowski)
+  let p_64_4 = Array::makei(64, fn(i) {
+    if i < 32 {
+      [1.0 + (i % 5).to_double() * 0.01, 0.05, 0.02, 0.01]
+    } else {
+      [0.01, 0.02, 1.0 + (i % 5).to_double() * 0.01, 0.05]
+    }
+  })
+  let m4 = @moon_hdbscan.fit(
+    p_64_4,
+    config=@moon_hdbscan.Config::new(
+      min_cluster_size=5,
+      min_samples=Some(3),
+      metric=Cosine,
+    ),
+  )
+  assert_eq(m4.algorithm_used(), @moon_hdbscan.Prim)
+}
+
+///|
+test "KD-Tree accelerated predict_batch matches linear Prim prediction bit-for-bit across metrics" {
+  let pts : Array[Array[Double]] = []
+  for i = 0; i < 20; i = i + 1 {
+    pts.push([(i % 5).to_double() * 0.05, (i / 5).to_double() * 0.05])
+  }
+  for i = 0; i < 20; i = i + 1 {
+    pts.push([
+      6.0 + (i % 5).to_double() * 0.05,
+      6.0 + (i / 5).to_double() * 0.05,
+    ])
+  }
+  for i = 0; i < 20; i = i + 1 {
+    pts.push([
+      -6.0 + (i % 5).to_double() * 0.05,
+      6.0 + (i / 5).to_double() * 0.05,
+    ])
+  }
+  // Background noise points to exercise pure-noise KD-Tree subtrees.
+  pts.push([30.0, 30.0])
+  pts.push([-30.0, -30.0])
+  pts.push([30.0, -30.0])
+  pts.push([-30.0, 30.0])
+
+  let queries = [
+    [0.08, 0.06],
+    [6.1, 6.1],
+    [-5.9, 6.05],
+    [0.0, 0.0],
+    [3.0, 3.0],
+    [50.0, -50.0],
+  ]
+  let metrics : Array[@moon_hdbscan.Metric] = [
+    Euclidean,
+    SquaredEuclidean,
+    Manhattan,
+    Chebyshev,
+    Minkowski(3.0),
+  ]
+  for m in metrics {
+    let mp = @moon_hdbscan.fit(
+      pts,
+      config=@moon_hdbscan.Config::new(
+        min_cluster_size=6,
+        min_samples=Some(4),
+        metric=m,
+        algorithm=Prim,
+      ),
+    )
+    let mk = @moon_hdbscan.fit(
+      pts,
+      config=@moon_hdbscan.Config::new(
+        min_cluster_size=6,
+        min_samples=Some(4),
+        metric=m,
+        algorithm=KdTreeBoruvka,
+      ),
+    )
+    assert_eq(mp.labels(), mk.labels())
+    let qp = mp.predict_batch(queries)
+    let qk = mk.predict_batch(queries)
+    assert_eq(qp.length(), qk.length())
+    for i = 0; i < qp.length(); i = i + 1 {
+      assert_eq(qp[i].label, qk[i].label)
+      assert_true(approx_eq(qp[i].probability, qk[i].probability, 1.0e-12))
+      assert_true(
+        approx_eq(qp[i].attach_distance, qk[i].attach_distance, 1.0e-12),
+      )
+    }
+  }
+
+  // All-noise model still returns finite attach_distance and -1 label on predict_point.
+  let small = [[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0], [4.0, 0.0]]
+  let m_noise = @moon_hdbscan.fit(
+    small,
+    config=@moon_hdbscan.Config::new(min_cluster_size=4, min_samples=Some(2)),
+  )
+  assert_eq(m_noise.n_clusters(), 0)
+  let p_noise = m_noise.predict_point([0.5, 0.0])
+  assert_eq(p_noise.label, -1)
+  assert_true(approx_eq(p_noise.probability, 0.0, 1.0e-12))
+  assert_true(
+    !p_noise.attach_distance.is_inf() && p_noise.attach_distance > 0.0,
+  )
+}
+
+///|
+test "pairwise_distance, dbcv, and extraction edge branches reject invalid inputs cleanly" {
+  // pairwise_distance special Minkowski p=1, p=2, SquaredEuclidean, Cosine zero-vectors, and errors
+  assert_true(
+    approx_eq(
+      @moon_hdbscan.pairwise_distance([0.0, 0.0], [3.0, 4.0], Minkowski(1.0)),
+      7.0,
+      1.0e-12,
+    ),
+  )
+  assert_true(
+    approx_eq(
+      @moon_hdbscan.pairwise_distance([0.0, 0.0], [3.0, 4.0], Minkowski(2.0)),
+      5.0,
+      1.0e-12,
+    ),
+  )
+  assert_true(
+    approx_eq(
+      @moon_hdbscan.pairwise_distance([0.0, 0.0], [3.0, 4.0], SquaredEuclidean),
+      25.0,
+      1.0e-12,
+    ),
+  )
+  assert_true(
+    approx_eq(
+      @moon_hdbscan.pairwise_distance([0.0, 0.0], [0.0, 0.0], Cosine),
+      0.0,
+      1.0e-12,
+    ),
+  )
+  assert_true(
+    approx_eq(
+      @moon_hdbscan.pairwise_distance([0.0, 0.0], [1.0, 2.0], Cosine),
+      1.0,
+      1.0e-12,
+    ),
+  )
+
+  let mut pw_empty = false
+  try {
+    let _ = @moon_hdbscan.pairwise_distance([], [], Euclidean)
+  } catch {
+    @moon_hdbscan.EmptyInput(_) => pw_empty = true
+    _ => ()
+  }
+  assert_true(pw_empty)
+
+  let mut pw_dim = false
+  try {
+    let _ = @moon_hdbscan.pairwise_distance([1.0], [1.0, 2.0], Euclidean)
+  } catch {
+    @moon_hdbscan.DimensionMismatch(_) => pw_dim = true
+    _ => ()
+  }
+  assert_true(pw_dim)
+
+  let mut pw_p = false
+  try {
+    let _ = @moon_hdbscan.pairwise_distance([1.0], [2.0], Minkowski(0.5))
+  } catch {
+    @moon_hdbscan.InvalidParameter(_) => pw_p = true
+    _ => ()
+  }
+  assert_true(pw_p)
+
+  let mut pw_nan = false
+  try {
+    let _ = @moon_hdbscan.pairwise_distance([0.0 / 0.0], [1.0], Euclidean)
+  } catch {
+    @moon_hdbscan.NonFiniteValue(_) => pw_nan = true
+    _ => ()
+  }
+  assert_true(pw_nan)
+
+  // DBCV validation errors & duplicate-point cluster (d_min == 0.0)
+  let mut dbcv_empty = false
+  try {
+    let _ = @moon_hdbscan.dbcv([], [])
+  } catch {
+    @moon_hdbscan.EmptyInput(_) => dbcv_empty = true
+    _ => ()
+  }
+  assert_true(dbcv_empty)
+
+  let mut dbcv_mismatch = false
+  try {
+    let _ = @moon_hdbscan.dbcv([[0.0], [1.0]], [0])
+  } catch {
+    @moon_hdbscan.DimensionMismatch(_) => dbcv_mismatch = true
+    _ => ()
+  }
+  assert_true(dbcv_mismatch)
+
+  let mut dbcv_bad_p = false
+  try {
+    let _ = @moon_hdbscan.dbcv([[0.0], [1.0]], [0, 0], metric=Minkowski(0.5))
+  } catch {
+    @moon_hdbscan.InvalidParameter(_) => dbcv_bad_p = true
+    _ => ()
+  }
+  assert_true(dbcv_bad_p)
+
+  let mut dbcv_nan = false
+  try {
+    let _ = @moon_hdbscan.dbcv([[0.0 / 0.0], [1.0]], [0, 0])
+  } catch {
+    @moon_hdbscan.NonFiniteValue(_) => dbcv_nan = true
+    _ => ()
+  }
+  assert_true(dbcv_nan)
+
+  // Precomputed model rejects ClusterModel::dbcv with ModelMismatch.
+  let dmat = [[0.0, 0.1, 5.0], [0.1, 0.0, 5.0], [5.0, 5.0, 0.0]]
+  let mp = @moon_hdbscan.fit_precomputed(
+    dmat,
+    config=@moon_hdbscan.Config::new(
+      min_cluster_size=2,
+      min_samples=Some(2),
+      allow_single_cluster=true,
+    ),
+  )
+  assert_eq(mp.n_clusters(), 1)
+  assert_eq(mp.medoids().length(), 1)
+  let mut dbcv_mm = false
+  try {
+    let _ = mp.dbcv()
+  } catch {
+    @moon_hdbscan.ModelMismatch(_) => dbcv_mm = true
+    _ => ()
+  }
+  assert_true(dbcv_mm)
+
+  // Duplicate points inside two clusters exercise d_min == 0.0 branch in DBCV without NaN.
+  let dup_pts = [
+    [0.0, 0.0],
+    [0.0, 0.0],
+    [0.05, 0.0],
+    [10.0, 10.0],
+    [10.0, 10.0],
+    [10.05, 10.0],
+  ]
+  let dup_rep = @moon_hdbscan.dbcv(dup_pts, [0, 0, 0, 1, 1, 1])
+  assert_true(dup_rep.defined && !dup_rep.score.is_nan() && dup_rep.score > 0.5)
+
+  // Leaf + allow_single_cluster + epsilon extraction path
+  let blob = [
+    [0.0, 0.0],
+    [0.1, 0.0],
+    [0.0, 0.1],
+    [0.1, 0.1],
+    [0.05, 0.05],
+    [0.02, 0.08],
+    [5.0, 5.0],
+  ]
+  let m_leaf_single = @moon_hdbscan.fit(
+    blob,
+    config=@moon_hdbscan.Config::new(
+      min_cluster_size=3,
+      min_samples=Some(3),
+      selection_method=Leaf,
+      allow_single_cluster=true,
+      cluster_selection_epsilon=0.5,
+    ),
+  )
+  assert_eq(m_leaf_single.n_clusters(), 1)
+  assert_eq(m_leaf_single.labels()[6], -1)
+}
