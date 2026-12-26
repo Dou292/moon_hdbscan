@@ -37,7 +37,7 @@ pub fn fit(
   let cloned = clone_feature_matrix(points)
   let eff_ms = config.effective_min_samples()
 
-  let (core, mst_edges, total_evals) = match alg {
+  let (core, mst_edges, total_evals, built_tree) = match alg {
     KdTreeBoruvka =>
       build_core_and_mst_kdtree_boruvka(
         cloned,
@@ -58,7 +58,7 @@ pub fn fit(
         config.metric,
         config.alpha,
       )
-      (c, edges, c_evals + m_evals)
+      (c, edges, c_evals + m_evals, None)
     }
   }
 
@@ -78,6 +78,16 @@ pub fn fit(
     ext.n_clusters,
     config.metric,
   )
+
+  let (pred_tree, pred_node_core_min) = match built_tree {
+    Some(tree) =>
+      if ext.n_clusters > 0 && !tree.nodes.is_empty() {
+        (Some(tree), precompute_clustered_node_core_min(tree, core, ext.labels))
+      } else {
+        (None, [])
+      }
+    None => (None, [])
+  }
 
   {
     n_points: n,
@@ -101,6 +111,8 @@ pub fn fit(
     medoids,
     distance_evals: total_evals,
     training_points: cloned,
+    pred_tree,
+    pred_node_core_min,
   }
 }
 
@@ -167,5 +179,7 @@ pub fn fit_precomputed(
     medoids,
     distance_evals: core_reads + mst_reads,
     training_points: [],
+    pred_tree: None,
+    pred_node_core_min: [],
   }
 }

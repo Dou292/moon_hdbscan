@@ -23,6 +23,100 @@ fn validate_query_point(
 }
 
 ///|
+/// Mutable best-attachment accumulator for exact KD-Tree branch-and-bound prediction.
+priv struct PredictSearchState {
+  mut best_pt : Int
+  mut best_attach : Double
+  mut best_raw : Double
+}
+
+///|
+/// Exact branch-and-bound KD-Tree search finding the clustered training point minimizing
+/// `(mutual_reachability_attach, raw_distance, point_index)` — mathematically identical
+/// to scanning all clustered points linearly.
+fn kdtree_predict_search(
+  model : ClusterModel,
+  tree : KdTree,
+  point : Array[Double],
+  inv_alpha : Double,
+  node_id : Int,
+  st : PredictSearchState,
+) -> Unit {
+  let cmin = model.pred_node_core_min[node_id]
+  if cmin < 0.0 || cmin > st.best_attach {
+    return
+  }
+  let node = tree.nodes[node_id]
+  if node.left < 0 {
+    for pos = node.start; pos < node.end; pos = pos + 1 {
+      let i = tree.perm[pos]
+      if model.labels[i] < 0 {
+        continue
+      }
+      let ci = model.core_distances[i]
+      if ci > st.best_attach {
+        continue
+      }
+      let d = raw_distance(point, model.training_points[i], model.config.metric)
+      let scaled = d * inv_alpha
+      let att = if ci >= scaled { ci } else { scaled }
+      if st.best_pt == -1 ||
+        att < st.best_attach ||
+        (
+          att == st.best_attach &&
+          (d < st.best_raw || (d == st.best_raw && i < st.best_pt))
+        ) {
+        st.best_pt = i
+        st.best_attach = att
+        st.best_raw = d
+      }
+    }
+    return
+  }
+
+  let left_id = node.left
+  let right_id = node.right
+  let cl = model.pred_node_core_min[left_id]
+  let cr = model.pred_node_core_min[right_id]
+  let inf = 1.0 / 0.0
+  let dl = if cl < 0.0 {
+    inf
+  } else {
+    point_to_box_dist(point, tree.nodes[left_id], tree.dim, model.config.metric) *
+    inv_alpha
+  }
+  let dr = if cr < 0.0 {
+    inf
+  } else {
+    point_to_box_dist(
+      point,
+      tree.nodes[right_id],
+      tree.dim,
+      model.config.metric,
+    ) *
+    inv_alpha
+  }
+  let lb_l = if cl < 0.0 { inf } else if cl >= dl { cl } else { dl }
+  let lb_r = if cr < 0.0 { inf } else if cr >= dr { cr } else { dr }
+
+  if lb_l <= lb_r {
+    if cl >= 0.0 && lb_l <= st.best_attach {
+      kdtree_predict_search(model, tree, point, inv_alpha, left_id, st)
+    }
+    if cr >= 0.0 && lb_r <= st.best_attach {
+      kdtree_predict_search(model, tree, point, inv_alpha, right_id, st)
+    }
+  } else {
+    if cr >= 0.0 && lb_r <= st.best_attach {
+      kdtree_predict_search(model, tree, point, inv_alpha, right_id, st)
+    }
+    if cl >= 0.0 && lb_l <= st.best_attach {
+      kdtree_predict_search(model, tree, point, inv_alpha, left_id, st)
+    }
+  }
+}
+
+///|
 /// Predicts cluster assignment and membership strength for a single unseen query point
 /// using the fitted model's core distances and condensed cluster tree without modifying the model.
 pub fn ClusterModel::predict_point(
@@ -53,26 +147,40 @@ pub fn ClusterModel::predict_point(
   }
 
   // Find the clustered training point giving the tightest mutual-reachability attachment.
-  let mut best_pt = -1
-  let mut best_attach = inf
-  let mut best_raw = inf
-  for i = 0; i < n; i = i + 1 {
-    if self.labels[i] < 0 {
-      continue
+  let (best_pt, best_attach) = match self.pred_tree {
+    Some(tree) => {
+      let st : PredictSearchState = {
+        best_pt: -1,
+        best_attach: inf,
+        best_raw: inf,
+      }
+      kdtree_predict_search(self, tree, point, inv_alpha, 0, st)
+      (st.best_pt, st.best_attach)
     }
-    let d = raw_distance(point, self.training_points[i], self.config.metric)
-    let scaled = d * inv_alpha
-    let att = if self.core_distances[i] >= scaled {
-      self.core_distances[i]
-    } else {
-      scaled
-    }
-    if best_pt == -1 ||
-      att < best_attach ||
-      (att == best_attach && (d < best_raw || (d == best_raw && i < best_pt))) {
-      best_pt = i
-      best_attach = att
-      best_raw = d
+    None => {
+      let mut bp = -1
+      let mut ba = inf
+      let mut br = inf
+      for i = 0; i < n; i = i + 1 {
+        if self.labels[i] < 0 {
+          continue
+        }
+        let ci = self.core_distances[i]
+        if ci > ba {
+          continue
+        }
+        let d = raw_distance(point, self.training_points[i], self.config.metric)
+        let scaled = d * inv_alpha
+        let att = if ci >= scaled { ci } else { scaled }
+        if bp == -1 ||
+          att < ba ||
+          (att == ba && (d < br || (d == br && i < bp))) {
+          bp = i
+          ba = att
+          br = d
+        }
+      }
+      (bp, ba)
     }
   }
 

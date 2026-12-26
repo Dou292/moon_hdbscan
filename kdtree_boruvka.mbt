@@ -721,32 +721,44 @@ fn boruvka_dual_tree(st : BoruvkaState, q_id : Int, r_id : Int) -> Unit {
   let r_leaf = r_node.left < 0
 
   if q_leaf && r_leaf {
+    let r_comp = st.node_comp[r_id]
+    let r_cmin = st.node_core_min[r_id]
     let mut new_q_bound = 0.0
     for qi = q_node.start; qi < q_node.end; qi = qi + 1 {
       let p = st.tree.perm[qi]
       let cp = uf_find(st.comp_parent, p)
       let cp_core = st.core[p]
-      let pp = st.points[p]
-      if cp_core <= st.comp_best_w[cp] {
-        for ri = r_node.start; ri < r_node.end; ri = ri + 1 {
-          let r = st.tree.perm[ri]
-          let cr = uf_find(st.comp_parent, r)
-          if cp == cr {
-            continue
-          }
-          let cur_best = st.comp_best_w[cp]
-          if cp_core > cur_best {
-            break
-          }
-          let cr_core = st.core[r]
-          if cr_core > cur_best {
-            continue
-          }
-          let d = raw_distance(pp, st.points[r], st.metric)
-          st.evals += 1L
-          let mr = mutual_reachability(cp_core, cr_core, d, st.inv_alpha)
-          if mr <= cur_best {
-            try_update_component_edge(st, cp, p, r, mr)
+      let cur_best_0 = st.comp_best_w[cp]
+      if (r_comp < 0 || r_comp != cp) &&
+        cp_core <= cur_best_0 &&
+        r_cmin <= cur_best_0 {
+        let pp = st.points[p]
+        let p_r_lb = if cur_best_0.is_inf() {
+          0.0
+        } else {
+          point_to_box_dist(pp, r_node, st.tree.dim, st.metric) * st.inv_alpha
+        }
+        if p_r_lb <= cur_best_0 {
+          for ri = r_node.start; ri < r_node.end; ri = ri + 1 {
+            let r = st.tree.perm[ri]
+            let cr = uf_find(st.comp_parent, r)
+            if cp == cr {
+              continue
+            }
+            let cur_best = st.comp_best_w[cp]
+            if cp_core > cur_best {
+              break
+            }
+            let cr_core = st.core[r]
+            if cr_core > cur_best {
+              continue
+            }
+            let d = raw_distance(pp, st.points[r], st.metric)
+            st.evals += 1L
+            let mr = mutual_reachability(cp_core, cr_core, d, st.inv_alpha)
+            if mr <= cur_best {
+              try_update_component_edge(st, cp, p, r, mr)
+            }
           }
         }
       }
@@ -791,20 +803,64 @@ fn boruvka_dual_tree(st : BoruvkaState, q_id : Int, r_id : Int) -> Unit {
 }
 
 ///|
+/// Computes per-node minimum core distance restricted to clustered points (`labels[p] >= 0`).
+/// Nodes containing no clustered points are marked with `-1.0` so prediction search prunes
+/// pure-noise subtrees in O(1).
+fn precompute_clustered_node_core_min(
+  tree : KdTree,
+  core : Array[Double],
+  labels : Array[Int],
+) -> Array[Double] {
+  let m = tree.nodes.length()
+  let out = Array::make(m, -1.0)
+  for id = m - 1; id >= 0; id = id - 1 {
+    let node = tree.nodes[id]
+    if node.left < 0 {
+      let mut best = -1.0
+      for pos = node.start; pos < node.end; pos = pos + 1 {
+        let pid = tree.perm[pos]
+        if labels[pid] >= 0 {
+          let c = core[pid]
+          if best < 0.0 || c < best {
+            best = c
+          }
+        }
+      }
+      out[id] = best
+    } else {
+      let bl = out[node.left]
+      let br = out[node.right]
+      out[id] = if bl < 0.0 {
+        br
+      } else if br < 0.0 {
+        bl
+      } else if bl <= br {
+        bl
+      } else {
+        br
+      }
+    }
+  }
+  out
+}
+
+///|
 /// Builds exact core distances and mutual reachability MST using KD-Tree + Dual-Tree Boruvka.
+/// Also returns the constructed KD-Tree so `ClusterModel` can reuse it for exact branch-and-bound
+/// out-of-sample prediction at zero extra build cost.
 fn build_core_and_mst_kdtree_boruvka(
   points : Array[Array[Double]],
   dim : Int,
   k : Int,
   metric : Metric,
   alpha : Double,
-) -> (Array[Double], Array[MstEdge], Int64) {
+) -> (Array[Double], Array[MstEdge], Int64, KdTree?) {
   let n = points.length()
   if n == 0 {
-    return ([], [], 0L)
+    return ([], [], 0L, None)
   }
   if n == 1 {
-    return ([0.0], [], 0L)
+    return ([0.0], [], 0L, None)
   }
 
   let tree = build_kdtree(points, dim, leaf_size=24)
@@ -881,5 +937,5 @@ fn build_core_and_mst_kdtree_boruvka(
     }
   }
 
-  (core, mst_edges, st.evals)
+  (core, mst_edges, st.evals, Some(tree))
 }

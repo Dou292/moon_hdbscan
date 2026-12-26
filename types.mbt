@@ -325,6 +325,8 @@ pub struct ClusterModel {
   priv medoids : Array[Int]
   priv distance_evals : Int64
   priv training_points : Array[Array[Double]]
+  priv pred_tree : KdTree?
+  priv pred_node_core_min : Array[Double]
 }
 
 ///|
