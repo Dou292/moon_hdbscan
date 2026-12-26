@@ -11,4 +11,5 @@ All external datasets committed to this repository use permissive public-domain 
 `scripts/verify_sklearn.py` and `scripts/verify_stage2.py` also evaluate against classic datasets bundled with `scikit-learn` (not re-committed as raw files):
 - **UCI Iris** (`150 × 4`, `CC BY 4.0`, Fisher 1936)
 - **UCI Wine** (`178 × 13`, `CC BY 4.0`, Aeberhard et al. 1991)
+- **UCI Breast Cancer Wisconsin** (`569 × 30`, `CC BY 4.0`, Wolberg, Mangasarian, Street & Street 1995)
 - **Seeded Multi-Density Non-Convex Benchmark** (deterministic `NumPy` / `make_moons` + multi-density Gaussians + uniform noise)

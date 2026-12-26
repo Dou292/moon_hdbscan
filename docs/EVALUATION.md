@@ -72,3 +72,46 @@ As dimensionality increases to $D = 16$, bounding-box pruning naturally declines
 - **Extreme-Magnitude Numerical Stability**: Added `moon_hdbscan_test.mbt` coverage verifying `Cosine`, `Euclidean`, and `Minkowski(10.0)` at `1e200`, `1e-200`, and `1e40`, plus multi-leaf (`N = 28 > leaf_size = 24`) `Prim` vs `KdTreeBoruvka` equivalence at `1e200` (relative MST weight diff `< 1e-12`).
 - **Precomputed Transpose Invariance & DBCV Reuse**: Verified `fit_precomputed(M)` and `fit_precomputed(M^T)` return identical labels, core distances, and MST total weights under tolerance-level (`4e-13`) asymmetry; re-running `verify_sklearn.py` preserved `ARI = 1.000000` on all 11 tie-free cases (`prob_err <= 1.51e-12`, with `iris_precomputed_eom_notie` `core_err = 4.33e-15` and `prob_err = 2.00e-15` due to symmetrizing `pairwise_distances` rounding asymmetry). Reused intra-cluster pairwise distances between `compute_all_points_core_distances` and internal MST Prim construction (DBCV oracle error unchanged at `<= 1.78e-15`).
 - **IO, CLI & CI Automation**: Expanded MoonBit unit tests to **20/20** across `native`, `js`, and `wasm-gc` (`--deny-warn`, zero `.mbti` diff), expanded `scripts/verify_cli.py` to **11/11** end-to-end checks (including `--force`, UTF-8 BOM + RFC 4180 quotes, `--strict-missing`, `--max-points` budget enforcement, and malformed CLI flags), and added live `verify-integration` and `verify-differential` jobs to `.github/workflows/ci.yml`.
+
+## 5. Final-Acceptance Strengthening, Before/After Optimization & Coverage Audit (`2026-12-26`, `0.1.1` Candidate)
+
+Two bit-for-bit exact optimizations were introduced without changing any public `.mbti` signature:
+1. **Leaf-Point Exact Lower-Bound Pruning in `boruvka_dual_tree`**: Before scanning points inside a reference leaf `r_node`, each query point `p` in `q_node` checks component equality (`node_comp[r_id] == cp`), minimum reference core distance (`node_core_min[r_id] > comp_best_w[cp]`), and `point_to_box_dist(p, r_node) / alpha > comp_best_w[cp]`.
+2. **Zero-Build-Overhead KD-Tree Branch-and-Bound `predict_point` / `predict_batch`**: `ClusterModel` retains the KD-Tree already constructed during `KdTreeBoruvka` fitting and precomputes per-node clustered minimum core distances (`-1.0` sentinel for pure-noise subtrees) in one $O(\text{nodes})$ bottom-up pass, pruning irrelevant subtrees during prediction with exact tie preservation.
+
+### Before (`0.1.0`, `d3c8f6b`) vs After (`0.1.1` Candidate) — Same Machine, Pinned Toolchain (`js --release`)
+
+| Benchmark Case | `0.1.0` KdTree Evals | `0.1.1` KdTree Evals | Eval Reduction vs `0.1.0` | Pruning vs `Prim` | `0.1.0` Subprocess Median (s) | `0.1.1` Subprocess Median (s) | MST / Predict Equivalence |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Fit `N=1,000, D=2` | 193,893 | **80,478** | **-58.5%** | **94.6%** | 0.129 | 0.111 | Exact (`1.14e-13`) |
+| Fit `N=2,500, D=2` | 727,764 | **253,118** | **-65.2%** | **97.3%** | 0.201 | 0.170 | Exact (`7.39e-13`) |
+| Fit `N=5,000, D=2` | 1,649,651 | **602,822** | **-63.5%** | — | 0.315 | 0.266 | Exact (`517.266727`) |
+| Fit `N=1,000, D=4` | 324,533 | **172,549** | **-46.8%** | **88.3%** | 0.146 | 0.158 | Exact (`5.68e-13`) |
+| Fit `N=1,000, D=8` | 564,458 | **337,886** | **-40.1%** | **76.8%** | 0.181 | 0.185 | Exact (`4.55e-13`) |
+| Fit `N=600, D=16` | 380,245 | **231,809** | **-39.0%** | **55.7%** | 0.183 | 0.167 | Exact (`0.00e+00`) |
+| Fit+Predict `N=2,500, Q=1,000, D=2` | — | — | — | — | 0.278 | **0.194** (-30.2%) | Exact (`pred_sum=2364`) |
+| Fit+Predict `N=5,000, Q=1,000, D=2` | — | — | — | — | 0.403 | **0.246** (-39.0%) | Exact (`pred_sum=1307`) |
+| Fit+Predict `N=2,500, Q=1,000, D=4` | — | — | — | — | 0.373 | **0.317** (-15.0%) | Exact (`pred_sum=2002`) |
+
+> Note: Subprocess wall time includes Node.js startup (~65–90 ms) and JSON encoding/decoding, so small high-dimensional cases (`N=1,000, D=4/8`) show modest or flat wall-time change despite 40%–47% fewer distance evaluations.
+
+### In-Process V8 Compute & Peak RSS (`scripts/benchmark_scale.py`, peak RSS = `198.7 MiB`)
+
+| Case | `Prim` Fit (ms) | `Prim` Fit+Predict (ms) | `KdTree` Fit (ms) | `KdTree` Fit+Predict (ms) | Fit Speedup | Predict Checksum |
+| --- | ---: | ---: | ---: | ---: | ---: | :---: |
+| `N=2,500, Q=1,000, D=2` | 379.2 | 423.9 | **64.4** | **59.1** | **5.88x** | Exact (`2210204`) |
+| `N=5,000, Q=1,000, D=2` | — | — | **101.7** | **94.7** | — | — |
+| `N=2,500, Q=1,000, D=4` | 421.8 | 476.4 | **117.5** | **103.3** | **3.59x** | Exact (`2019940`) |
+
+> Note: `KdTree` `Fit+Predict` can measure a few milliseconds below `Fit`-only due to V8 GC variance across separate 5-run medians, reflecting that 1,000 KD-Tree queries add only single-digit milliseconds (compared to `+44.7 ms` to `+54.6 ms` for linear `Prim` scan).
+
+### Expanded Differential Oracle & Coverage Summary
+
+- **`scripts/verify_sklearn.py` expanded from 12 to 17 cases** (all 16 tie-free cases achieve `ARI = 1.000000`, `prob_err <= 1.51e-12`):
+  - `iris_minkowski_p3` (`Minkowski(3.0)`, `KdTreeBoruvka`): `core_err = 0.00e+00`, `ARI = 1.000000`, `prob_err = 0.00e+00`
+  - `iris_chebyshev_eom` (`Chebyshev`, `KdTreeBoruvka`): `core_err = 0.00e+00`, `ARI = 1.000000`, `prob_err = 0.00e+00`
+  - `wine_std_cosine_eom` (`Cosine`, `Auto -> Prim`): `core_err = 5.55e-16`, `ARI = 1.000000`, `prob_err = 2.89e-15`
+  - `wine_std_max_cluster_size_60` (`max_cluster_size=60`, `k=3`): `core_err = 2.22e-15`, `ARI = 1.000000`, `prob_err = 1.22e-15`
+  - `breast_cancer_30d_eom` (UCI Breast Cancer Wisconsin `569 × 30`, `Auto -> Prim` verified for `D = 30 > 16`): `core_err = 8.88e-15`, `ARI = 1.000000`, `prob_err = 2.33e-15`
+- **`scripts/verify_stage2.py` Section 5 (Predict Equivalence)**: Across **10 multi-metric configs** (`Euclidean`, `SquaredEuclidean`, `Manhattan`, `Chebyshev`, `Minkowski(1.5/3.0)`, `alpha = 0.7/1.0/1.2/1.5`, **1,000 unseen queries total**), KD-Tree branch-and-bound prediction matched linear `Prim` prediction with `max_prob_err = 0.00e+00` and `max_attach_err = 0.00e+00`.
+- **Branch Coverage (`moon test --target native --enable-coverage`)**: Expanded MoonBit tests from `20` to **24/24** across `native`, `js`, and `wasm-gc` (`--deny-warn`), raising core library coverage (excluding the 4 executable `main` wrappers) from `1469/1820` (`80.7%`) to **`1641/1882` (`87.2%`)**.

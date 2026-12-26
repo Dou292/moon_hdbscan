@@ -26,3 +26,4 @@ Datasets stored under `datasets/` (when added for reproducible evaluation) recor
 - **Palmer Penguins** (`CC0-1.0` Public Domain Dedication): Horst, Hill, and Gorman (2020), https://github.com/allisonhorst/palmerpenguins
 - **UCI Iris** (`CC BY 4.0`): Fisher (1936), UCI Machine Learning Repository
 - **UCI Wine** (`CC BY 4.0`): Aeberhard, Coomans, and de Vel (1991), UCI Machine Learning Repository
+- **UCI Breast Cancer Wisconsin** (`CC BY 4.0`): Wolberg, Mangasarian, Street, and Street (1995), UCI Machine Learning Repository

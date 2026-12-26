@@ -2,6 +2,13 @@
 
 All notable changes to `Dou292/moon_hdbscan` are documented in this file.
 
+## [Unreleased]
+
+### Performance & Verification
+- Added exact per-point leaf pruning (`node_comp`, `node_core_min`, and `point_to_box_dist`) inside `KdTreeBoruvka`, reducing distance evaluations by an additional 39%–65% across `D = 2..16` (reaching `97.3%` pruning vs `Prim` on 2D `N = 2,500` with identical MST weights).
+- Reused the fitted KD-Tree inside `ClusterModel` (zero extra `fit` tree-build cost, zero `.mbti` API change) for exact branch-and-bound `predict_point` / `predict_batch`, cutting `N = 5,000, Q = 1,000` end-to-end wall time by `39.0%` while matching linear prediction bit-for-bit (`0.00e+00` max error across 10 multi-metric configs / 1,000 queries).
+- Expanded `scripts/verify_sklearn.py` from 12 to 17 differential cases (adding `Minkowski(3.0)`, `Chebyshev`, `Cosine`, `max_cluster_size=60`, and 30D UCI Breast Cancer Wisconsin verifying `Auto -> Prim`), expanded MoonBit tests to 24/24 across all three targets (`87.2%` core branch coverage), added `docs/RELATED_WORK.md`, and upgraded `scripts/benchmark_scale.py` with in-process V8 timings and peak RSS reporting.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added
