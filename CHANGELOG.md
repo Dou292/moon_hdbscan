@@ -2,7 +2,7 @@
 
 All notable changes to `Dou292/moon_hdbscan` are documented in this file.
 
-## [Unreleased]
+## [0.1.1] - 2026-12-26
 
 ### Performance & Verification
 - Added exact per-point leaf pruning (`node_comp`, `node_core_min`, and `point_to_box_dist`) inside `KdTreeBoruvka`, reducing distance evaluations by an additional 39%–65% across `D = 2..16` (reaching `97.3%` pruning vs `Prim` on 2D `N = 2,500` with identical MST weights).
