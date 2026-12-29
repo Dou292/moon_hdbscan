@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "Dou292/moon_hdbscan/io"
 
 // Values
@@ -13,8 +13,8 @@ pub fn run_json_job(String) -> String
 // Types and methods
 pub struct CsvParseResult {
   points : Array[Array[Double]]
-  kept_rows : Int
-  skipped_rows : Int
+  kept_rows : Int32
+  skipped_rows : Int32
   columns : Array[String]
 }
 

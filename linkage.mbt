@@ -1,6 +1,6 @@
 ///|
 /// Deterministic comparator for MST edges: weight ascending, then canonical endpoint indices.
-fn compare_mst_edges(a : MstEdge, b : MstEdge) -> Int {
+fn compare_mst_edges(a : MstEdge, b : MstEdge) -> Int32 {
   if a.weight < b.weight {
     -1
   } else if a.weight > b.weight {
@@ -26,7 +26,7 @@ fn compare_mst_edges(a : MstEdge, b : MstEdge) -> Int {
 
 ///|
 /// Iterative path-halving Union-Find lookup over single-linkage cluster IDs.
-fn uf_find(parents : Array[Int], start : Int) -> Int {
+fn uf_find(parents : Array[Int32], start : Int32) -> Int32 {
   let mut root = start
   while parents[root] != root {
     root = parents[root]
@@ -43,7 +43,7 @@ fn uf_find(parents : Array[Int], start : Int) -> Int {
 ///|
 /// Builds the (N - 1)-step single-linkage dendrogram from MST edges.
 fn build_single_linkage(
-  n : Int,
+  n : Int32,
   mst_edges : Array[MstEdge],
 ) -> Array[LinkageStep] {
   if n <= 1 {

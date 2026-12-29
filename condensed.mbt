@@ -1,12 +1,12 @@
 ///|
 /// Iteratively collects all leaf point indices (< n) inside a single-linkage subtree.
 fn collect_subtree_leaves(
-  root : Int,
-  n : Int,
+  root : Int32,
+  n : Int32,
   linkage : Array[LinkageStep],
-) -> Array[Int] {
-  let leaves : Array[Int] = []
-  let stack : Array[Int] = [root]
+) -> Array[Int32] {
+  let leaves : Array[Int32] = []
+  let stack : Array[Int32] = [root]
   while !stack.is_empty() {
     let node = stack.pop().unwrap()
     if node < n {
@@ -22,7 +22,11 @@ fn collect_subtree_leaves(
 
 ///|
 /// Returns the subtree size of a single-linkage node (1 for leaves < n).
-fn linkage_node_size(node : Int, n : Int, linkage : Array[LinkageStep]) -> Int {
+fn linkage_node_size(
+  node : Int32,
+  n : Int32,
+  linkage : Array[LinkageStep],
+) -> Int32 {
   if node < n {
     1
   } else {
@@ -44,10 +48,10 @@ fn distance_to_lambda(dist : Double) -> Double {
 /// Condenses the single-linkage hierarchy into a cluster tree using `min_cluster_size`.
 /// Returns `(entries, num_clusters)` where cluster IDs occupy `[n, n + num_clusters - 1]`.
 fn build_condensed_tree(
-  n : Int,
+  n : Int32,
   linkage : Array[LinkageStep],
-  min_cluster_size : Int,
-) -> (Array[CondensedEntry], Int) {
+  min_cluster_size : Int32,
+) -> (Array[CondensedEntry], Int32) {
   let entries : Array[CondensedEntry] = []
   if n == 0 {
     return (entries, 0)
@@ -63,8 +67,8 @@ fn build_condensed_tree(
   let root_sl = 2 * n - 2
   let mut next_cid = n + 1
   // Iterative BFS queue storing (single_linkage_node, condensed_cluster_id).
-  let q_node : Array[Int] = [root_sl]
-  let q_cid : Array[Int] = [n]
+  let q_node : Array[Int32] = [root_sl]
+  let q_cid : Array[Int32] = [n]
   let mut head = 0
 
   while head < q_node.length() {

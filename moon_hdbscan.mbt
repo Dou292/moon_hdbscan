@@ -2,8 +2,8 @@
 /// Selects the concrete MST backend for a feature-matrix fit.
 fn resolve_feature_algorithm(
   cfg : Config,
-  n : Int,
-  d : Int,
+  n : Int32,
+  d : Int32,
 ) -> MstAlgorithm raise HdbscanError {
   match cfg.algorithm {
     Prim => Prim
@@ -27,9 +27,30 @@ fn resolve_feature_algorithm(
 ///|
 /// Fits an HDBSCAN clustering model to a dense N x D feature matrix.
 /// Input arrays are never mutated.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let pts = [
+///     [0.0, 0.0],
+///     [0.1, 0.0],
+///     [0.0, 0.1],
+///     [0.1, 0.1],
+///     [5.0, 5.0],
+///     [5.1, 5.0],
+///     [5.0, 5.1],
+///     [5.1, 5.1],
+///     [20.0, 20.0],
+///   ]
+///   let cfg = @moon_hdbscan.Config::new(min_cluster_size=3, min_samples=Some(3))
+///   let model = @moon_hdbscan.fit(pts, config=cfg)
+///   inspect(model.n_clusters(), content="2")
+///   inspect(model.labels()[8], content="-1")
+/// }
+/// ```
 pub fn fit(
   points : Array[Array[Double]],
-  config? : Config = Config::default(),
+  config~ : Config = Config::default(),
 ) -> ClusterModel raise HdbscanError {
   validate_config(config)
   let (n, d) = validate_feature_matrix(points, config)
@@ -121,7 +142,7 @@ pub fn fit(
 /// Input arrays are never mutated.
 pub fn fit_precomputed(
   distance_matrix : Array[Array[Double]],
-  config? : Config = Config::default(),
+  config~ : Config = Config::default(),
 ) -> ClusterModel raise HdbscanError {
   validate_config(config)
   match config.algorithm {

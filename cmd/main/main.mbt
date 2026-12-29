@@ -1,5 +1,5 @@
 ///|
-fn format_ints(xs : Array[Int]) -> String {
+fn format_ints(xs : Array[Int32]) -> String {
   let sb = StringBuilder()
   sb.write_char('[')
   for i = 0; i < xs.length(); i = i + 1 {

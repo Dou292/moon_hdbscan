@@ -10,10 +10,10 @@ fn metric_supports_kdtree(metric : Metric) -> Bool {
 ///|
 /// A node in a flat array-backed KD-Tree over point index slices `[start, end)`.
 priv struct KdNode {
-  start : Int
-  end : Int
-  left : Int
-  right : Int
+  start : Int32
+  end : Int32
+  left : Int32
+  right : Int32
   bbox_min : Array[Double]
   bbox_max : Array[Double]
 }
@@ -21,8 +21,8 @@ priv struct KdNode {
 ///|
 /// Flat KD-Tree structure holding permuted point indices and bounding-box nodes.
 priv struct KdTree {
-  dim : Int
-  perm : Array[Int]
+  dim : Int32
+  perm : Array[Int32]
   nodes : Array[KdNode]
 }
 
@@ -30,10 +30,10 @@ priv struct KdTree {
 /// Computes the tight axis-aligned bounding box for points indexed by `perm[start..end)`.
 fn compute_bbox(
   points : Array[Array[Double]],
-  perm : Array[Int],
-  start : Int,
-  end : Int,
-  dim : Int,
+  perm : Array[Int32],
+  start : Int32,
+  end : Int32,
+  dim : Int32,
 ) -> (Array[Double], Array[Double]) {
   let first = points[perm[start]]
   let bmin = first.copy()
@@ -58,11 +58,11 @@ fn compute_bbox(
 /// Handles repeated coordinates cleanly without quadratic worst-case partitioning.
 fn nth_element_axis(
   points : Array[Array[Double]],
-  perm : Array[Int],
-  lo_init : Int,
-  hi_init : Int,
-  target : Int,
-  axis : Int,
+  perm : Array[Int32],
+  lo_init : Int32,
+  hi_init : Int32,
+  target : Int32,
+  axis : Int32,
 ) -> Unit {
   let mut lo = lo_init
   let mut hi = hi_init
@@ -113,13 +113,13 @@ fn nth_element_axis(
 /// Recursively constructs a KD-Tree node in `nodes` and returns its node index.
 fn build_kdtree_node(
   points : Array[Array[Double]],
-  perm : Array[Int],
+  perm : Array[Int32],
   nodes : Array[KdNode],
-  start : Int,
-  end : Int,
-  dim : Int,
-  leaf_size : Int,
-) -> Int {
+  start : Int32,
+  end : Int32,
+  dim : Int32,
+  leaf_size : Int32,
+) -> Int32 {
   let (bmin, bmax) = compute_bbox(points, perm, start, end, dim)
   let count = end - start
   if count <= leaf_size {
@@ -190,8 +190,8 @@ fn build_kdtree_node(
 /// Builds a KD-Tree over `points`.
 fn build_kdtree(
   points : Array[Array[Double]],
-  dim : Int,
-  leaf_size? : Int = 24,
+  dim : Int32,
+  leaf_size~ : Int32 = 24,
 ) -> KdTree {
   let n = points.length()
   let perm = Array::makei(n, fn(i) { i })
@@ -207,7 +207,7 @@ fn build_kdtree(
 fn point_to_box_dist(
   pt : Array[Double],
   node : KdNode,
-  dim : Int,
+  dim : Int32,
   metric : Metric,
 ) -> Double {
   let bmin = node.bbox_min
@@ -363,7 +363,7 @@ fn point_to_box_dist(
 fn box_to_box_dist(
   a : KdNode,
   b : KdNode,
-  dim : Int,
+  dim : Int32,
   metric : Metric,
 ) -> Double {
   let amin = a.bbox_min
@@ -512,7 +512,7 @@ fn box_to_box_dist(
 ///|
 /// Mutable state passed through KD-Tree k-NN core-distance search.
 priv struct KnnState {
-  mut count : Int
+  mut count : Int32
   mut evals : Int64
 }
 
@@ -521,11 +521,11 @@ priv struct KnnState {
 fn kdtree_knn_search(
   tree : KdTree,
   points : Array[Array[Double]],
-  q_idx : Int,
+  q_idx : Int32,
   q_pt : Array[Double],
-  k : Int,
+  k : Int32,
   metric : Metric,
-  node_id : Int,
+  node_id : Int32,
   heap : Array[Double],
   st : KnnState,
 ) -> Unit {
@@ -569,7 +569,7 @@ fn kdtree_knn_search(
 fn compute_core_distances_kdtree(
   tree : KdTree,
   points : Array[Array[Double]],
-  k : Int,
+  k : Int32,
   metric : Metric,
 ) -> (Array[Double], Int64) {
   let n = points.length()
@@ -597,13 +597,13 @@ priv struct BoruvkaState {
   core : Array[Double]
   metric : Metric
   inv_alpha : Double
-  comp_parent : Array[Int]
+  comp_parent : Array[Int32]
   node_core_min : Array[Double]
-  node_comp : Array[Int]
+  node_comp : Array[Int32]
   node_bound : Array[Double]
   comp_best_w : Array[Double]
-  comp_best_u : Array[Int]
-  comp_best_v : Array[Int]
+  comp_best_u : Array[Int32]
+  comp_best_v : Array[Int32]
   mut evals : Int64
 }
 
@@ -663,9 +663,9 @@ fn refresh_node_components(st : BoruvkaState) -> Unit {
 /// Attempts to improve component `comp_id`'s best outgoing edge with `(p, r, w)`.
 fn try_update_component_edge(
   st : BoruvkaState,
-  comp_id : Int,
-  p : Int,
-  r : Int,
+  comp_id : Int32,
+  p : Int32,
+  r : Int32,
   w : Double,
 ) -> Unit {
   let cur_w = st.comp_best_w[comp_id]
@@ -688,7 +688,7 @@ fn try_update_component_edge(
 
 ///|
 /// Recursive Dual-Tree Boruvka traversal finding minimum outgoing mutual-reachability edges.
-fn boruvka_dual_tree(st : BoruvkaState, q_id : Int, r_id : Int) -> Unit {
+fn boruvka_dual_tree(st : BoruvkaState, q_id : Int32, r_id : Int32) -> Unit {
   // Prune 1: all points in q_node and r_node already share one MST component.
   let qc = st.node_comp[q_id]
   if qc >= 0 && qc == st.node_comp[r_id] {
@@ -809,7 +809,7 @@ fn boruvka_dual_tree(st : BoruvkaState, q_id : Int, r_id : Int) -> Unit {
 fn precompute_clustered_node_core_min(
   tree : KdTree,
   core : Array[Double],
-  labels : Array[Int],
+  labels : Array[Int32],
 ) -> Array[Double] {
   let m = tree.nodes.length()
   let out = Array::make(m, -1.0)
@@ -850,8 +850,8 @@ fn precompute_clustered_node_core_min(
 /// out-of-sample prediction at zero extra build cost.
 fn build_core_and_mst_kdtree_boruvka(
   points : Array[Array[Double]],
-  dim : Int,
-  k : Int,
+  dim : Int32,
+  k : Int32,
   metric : Metric,
   alpha : Double,
 ) -> (Array[Double], Array[MstEdge], Int64, KdTree?) {

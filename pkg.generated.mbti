@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "Dou292/moon_hdbscan"
 
 import {
@@ -6,7 +6,7 @@ import {
 }
 
 // Values
-pub fn dbcv(Array[Array[Double]], Array[Int], metric? : Metric) -> DbcvReport raise HdbscanError
+pub fn dbcv(Array[Array[Double]], Array[Int32], metric? : Metric) -> DbcvReport raise HdbscanError
 
 pub fn fit(Array[Array[Double]], config? : Config) -> ClusterModel raise HdbscanError
 
@@ -15,6 +15,7 @@ pub fn fit_precomputed(Array[Array[Double]], config? : Config) -> ClusterModel r
 pub fn pairwise_distance(Array[Double], Array[Double], Metric) -> Double raise HdbscanError
 
 // Errors
+#derive(Eq, @debug.Debug)
 pub suberror HdbscanError {
   EmptyInput(String)
   DimensionMismatch(String)
@@ -23,15 +24,13 @@ pub suberror HdbscanError {
   InvalidDistanceMatrix(String)
   BudgetExceeded(String)
   ModelMismatch(String)
-} derive(Eq, @debug.Debug)
+}
 pub fn HdbscanError::equal(Self, Self) -> Bool
 pub fn HdbscanError::not_equal(Self, Self) -> Bool
 pub fn HdbscanError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
-pub struct ClusterModel {
-  // private fields
-}
+type ClusterModel
 pub fn ClusterModel::algorithm_used(Self) -> MstAlgorithm
 pub fn ClusterModel::centroids(Self) -> Array[Array[Double]]
 pub fn ClusterModel::cluster_persistence(Self) -> Array[Double]
@@ -41,73 +40,78 @@ pub fn ClusterModel::core_distances(Self) -> Array[Double]
 pub fn ClusterModel::dbcv(Self) -> DbcvReport raise HdbscanError
 pub fn ClusterModel::distance_evals(Self) -> Int64
 pub fn ClusterModel::is_precomputed(Self) -> Bool
-pub fn ClusterModel::labels(Self) -> Array[Int]
-pub fn ClusterModel::medoids(Self) -> Array[Int]
+pub fn ClusterModel::labels(Self) -> Array[Int32]
+pub fn ClusterModel::medoids(Self) -> Array[Int32]
 pub fn ClusterModel::mst_edges(Self) -> Array[MstEdge]
 pub fn ClusterModel::mst_total_weight(Self) -> Double
-pub fn ClusterModel::n_clusters(Self) -> Int
-pub fn ClusterModel::n_features(Self) -> Int
-pub fn ClusterModel::n_points(Self) -> Int
+pub fn ClusterModel::n_clusters(Self) -> Int32
+pub fn ClusterModel::n_features(Self) -> Int32
+pub fn ClusterModel::n_points(Self) -> Int32
 pub fn ClusterModel::outlier_scores(Self) -> Array[Double]
 pub fn ClusterModel::predict_batch(Self, Array[Array[Double]]) -> Array[Prediction] raise HdbscanError
 pub fn ClusterModel::predict_point(Self, Array[Double]) -> Prediction raise HdbscanError
 pub fn ClusterModel::probabilities(Self) -> Array[Double]
-pub fn ClusterModel::selected_cluster_ids(Self) -> Array[Int]
+pub fn ClusterModel::selected_cluster_ids(Self) -> Array[Int32]
 pub fn ClusterModel::single_linkage(Self) -> Array[LinkageStep]
 
+#derive(Eq, @debug.Debug)
 pub struct CondensedEntry {
-  parent : Int
-  child : Int
+  parent : Int32
+  child : Int32
   lambda_val : Double
-  child_size : Int
-} derive(Eq, @debug.Debug)
+  child_size : Int32
+}
 pub fn CondensedEntry::equal(Self, Self) -> Bool
 pub fn CondensedEntry::not_equal(Self, Self) -> Bool
 pub fn CondensedEntry::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub struct Config {
-  min_cluster_size : Int
-  min_samples : Int?
+  min_cluster_size : Int32
+  min_samples : Int32?
   metric : Metric
   alpha : Double
   selection_method : SelectionMethod
   cluster_selection_epsilon : Double
-  max_cluster_size : Int?
+  max_cluster_size : Int32?
   allow_single_cluster : Bool
   algorithm : MstAlgorithm
   budget : ResourceBudget
-} derive(Eq, @debug.Debug)
+}
 pub fn Config::default() -> Self
-pub fn Config::effective_min_samples(Self) -> Int
+pub fn Config::effective_min_samples(Self) -> Int32
 pub fn Config::equal(Self, Self) -> Bool
-pub fn Config::new(min_cluster_size? : Int, min_samples? : Int?, metric? : Metric, alpha? : Double, selection_method? : SelectionMethod, cluster_selection_epsilon? : Double, max_cluster_size? : Int?, allow_single_cluster? : Bool, algorithm? : MstAlgorithm, budget? : ResourceBudget) -> Self raise HdbscanError
+pub fn Config::new(min_cluster_size? : Int32, min_samples? : Int32?, metric? : Metric, alpha? : Double, selection_method? : SelectionMethod, cluster_selection_epsilon? : Double, max_cluster_size? : Int32?, allow_single_cluster? : Bool, algorithm? : MstAlgorithm, budget? : ResourceBudget) -> Self raise HdbscanError
 pub fn Config::not_equal(Self, Self) -> Bool
 pub fn Config::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub struct DbcvReport {
   defined : Bool
   score : Double
-  valid_clusters : Int
-  noise_count : Int
-  cluster_labels : Array[Int]
+  valid_clusters : Int32
+  noise_count : Int32
+  cluster_labels : Array[Int32]
   cluster_validity : Array[Double]
   dsc : Array[Double]
   dspc_min : Array[Double]
-} derive(Eq, @debug.Debug)
+}
 pub fn DbcvReport::equal(Self, Self) -> Bool
 pub fn DbcvReport::not_equal(Self, Self) -> Bool
 pub fn DbcvReport::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub struct LinkageStep {
-  left : Int
-  right : Int
+  left : Int32
+  right : Int32
   distance : Double
-  size : Int
-} derive(Eq, @debug.Debug)
+  size : Int32
+}
 pub fn LinkageStep::equal(Self, Self) -> Bool
 pub fn LinkageStep::not_equal(Self, Self) -> Bool
 pub fn LinkageStep::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) enum Metric {
   Euclidean
   SquaredEuclidean
@@ -115,53 +119,58 @@ pub(all) enum Metric {
   Chebyshev
   Cosine
   Minkowski(Double)
-} derive(Eq, @debug.Debug)
+}
 pub fn Metric::equal(Self, Self) -> Bool
 pub fn Metric::not_equal(Self, Self) -> Bool
 pub fn Metric::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) enum MstAlgorithm {
   Auto
   Prim
   KdTreeBoruvka
-} derive(Eq, @debug.Debug)
+}
 pub fn MstAlgorithm::equal(Self, Self) -> Bool
 pub fn MstAlgorithm::not_equal(Self, Self) -> Bool
 pub fn MstAlgorithm::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub struct MstEdge {
-  u : Int
-  v : Int
+  u : Int32
+  v : Int32
   weight : Double
-} derive(Eq, @debug.Debug)
+}
 pub fn MstEdge::equal(Self, Self) -> Bool
 pub fn MstEdge::not_equal(Self, Self) -> Bool
 pub fn MstEdge::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub struct Prediction {
-  label : Int
+  label : Int32
   probability : Double
   attach_distance : Double
-} derive(Eq, @debug.Debug)
+}
 pub fn Prediction::equal(Self, Self) -> Bool
 pub fn Prediction::not_equal(Self, Self) -> Bool
 pub fn Prediction::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub struct ResourceBudget {
-  max_points : Int
-  max_dim : Int
+  max_points : Int32
+  max_dim : Int32
   max_distance_evals : Int64
-} derive(Eq, @debug.Debug)
+}
 pub fn ResourceBudget::default() -> Self
 pub fn ResourceBudget::equal(Self, Self) -> Bool
-pub fn ResourceBudget::new(max_points? : Int, max_dim? : Int, max_distance_evals? : Int64) -> Self raise HdbscanError
+pub fn ResourceBudget::new(max_points? : Int32, max_dim? : Int32, max_distance_evals? : Int64) -> Self raise HdbscanError
 pub fn ResourceBudget::not_equal(Self, Self) -> Bool
 pub fn ResourceBudget::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) enum SelectionMethod {
   Eom
   Leaf
-} derive(Eq, @debug.Debug)
+}
 pub fn SelectionMethod::equal(Self, Self) -> Bool
 pub fn SelectionMethod::not_equal(Self, Self) -> Bool
 pub fn SelectionMethod::to_repr(Self) -> @debug.Repr

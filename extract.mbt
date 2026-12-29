@@ -1,11 +1,11 @@
 ///|
 /// Extraction result containing flat labels, membership probabilities, persistence, and selected cluster IDs.
 priv struct ExtractionResult {
-  n_clusters : Int
-  labels : Array[Int]
+  n_clusters : Int32
+  labels : Array[Int32]
   probabilities : Array[Double]
   cluster_persistence : Array[Double]
-  selected_cluster_ids : Array[Int]
+  selected_cluster_ids : Array[Int32]
   selected_birth_lambdas : Array[Double]
   selected_max_lambdas : Array[Double]
 }
@@ -32,9 +32,9 @@ fn safe_lambda_delta(lam : Double, birth : Double) -> Double {
 ///|
 /// Extracts clusters, labels, membership probabilities, and persistence from the condensed tree.
 fn extract_clusters(
-  n : Int,
+  n : Int32,
   entries : Array[CondensedEntry],
-  num_clusters : Int,
+  num_clusters : Int32,
   cfg : Config,
 ) -> ExtractionResult {
   if n == 0 || num_clusters == 0 {
@@ -54,7 +54,7 @@ fn extract_clusters(
   let birth_lambda = Array::make(num_clusters, inf)
   let cluster_size = Array::make(num_clusters, 0)
   let parent_cluster = Array::make(num_clusters, -1)
-  let child_clusters : Array[Array[Int]] = Array::makei(num_clusters, fn(_) {
+  let child_clusters : Array[Array[Int32]] = Array::makei(num_clusters, fn(_) {
     []
   })
   let direct_parent_of_point = Array::make(n, n)
@@ -132,7 +132,7 @@ fn extract_clusters(
   let dp_stability = Array::make(num_clusters, 0.0)
 
   // Determine whether a cluster is eligible under max_cluster_size.
-  let is_size_allowed = fn(idx : Int) -> Bool {
+  let is_size_allowed = fn(idx : Int32) -> Bool {
     match cfg.max_cluster_size {
       Some(limit) => cluster_size[idx] <= limit
       None => true
@@ -181,7 +181,7 @@ fn extract_clusters(
               selected[idx] = true
               dp_stability[idx] = own_stab
               // Deselect all descendants of idx.
-              let stack : Array[Int] = []
+              let stack : Array[Int32] = []
               for ch in child_clusters[idx] {
                 stack.push(ch)
               }
@@ -228,7 +228,7 @@ fn extract_clusters(
     // Ensure antichain property: if an ancestor is selected, deselect any descendant.
     for idx = 0; idx < num_clusters; idx = idx + 1 {
       if merged_selected[idx] {
-        let stack : Array[Int] = []
+        let stack : Array[Int32] = []
         for ch in child_clusters[idx] {
           stack.push(ch)
         }
@@ -248,7 +248,7 @@ fn extract_clusters(
 
   // Pass 5: assign consecutive labels 0..K-1 to selected clusters in ascending ID order.
   let cluster_label = Array::make(num_clusters, -1)
-  let selected_ids : Array[Int] = []
+  let selected_ids : Array[Int32] = []
   let selected_births : Array[Double] = []
   let selected_max_lams : Array[Double] = []
   let persistence : Array[Double] = []
@@ -370,9 +370,9 @@ fn extract_clusters(
 /// Computes arithmetic centroids for each extracted cluster `0..K-1`.
 fn compute_centroids(
   points : Array[Array[Double]],
-  labels : Array[Int],
-  n_clusters : Int,
-  d : Int,
+  labels : Array[Int32],
+  n_clusters : Int32,
+  d : Int32,
 ) -> Array[Array[Double]] {
   let centroids : Array[Array[Double]] = Array::makei(n_clusters, fn(_) {
     Array::make(d, 0.0)
@@ -405,12 +405,12 @@ fn compute_centroids(
 /// Computes exact intra-cluster medoid index for each cluster `0..K-1` from feature vectors.
 fn compute_medoids_features(
   points : Array[Array[Double]],
-  labels : Array[Int],
+  labels : Array[Int32],
   probabilities : Array[Double],
-  n_clusters : Int,
+  n_clusters : Int32,
   metric : Metric,
-) -> Array[Int] {
-  let members : Array[Array[Int]] = Array::makei(n_clusters, fn(_) { [] })
+) -> Array[Int32] {
+  let members : Array[Array[Int32]] = Array::makei(n_clusters, fn(_) { [] })
   for i = 0; i < labels.length(); i = i + 1 {
     let lbl = labels[i]
     if lbl >= 0 && lbl < n_clusters {
@@ -467,11 +467,11 @@ fn compute_medoids_features(
 /// Computes exact intra-cluster medoid index for each cluster `0..K-1` from a precomputed distance matrix.
 fn compute_medoids_precomputed(
   matrix : Array[Array[Double]],
-  labels : Array[Int],
+  labels : Array[Int32],
   probabilities : Array[Double],
-  n_clusters : Int,
-) -> Array[Int] {
-  let members : Array[Array[Int]] = Array::makei(n_clusters, fn(_) { [] })
+  n_clusters : Int32,
+) -> Array[Int32] {
+  let members : Array[Array[Int32]] = Array::makei(n_clusters, fn(_) { [] })
   for i = 0; i < labels.length(); i = i + 1 {
     let lbl = labels[i]
     if lbl >= 0 && lbl < n_clusters {

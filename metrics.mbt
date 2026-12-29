@@ -3,7 +3,7 @@
 fn validate_feature_matrix(
   points : Array[Array[Double]],
   cfg : Config,
-) -> (Int, Int) raise HdbscanError {
+) -> (Int32, Int32) raise HdbscanError {
   let n = points.length()
   if n == 0 {
     raise EmptyInput("input feature matrix must contain at least one point")
@@ -58,7 +58,7 @@ fn validate_feature_matrix(
 fn validate_distance_matrix(
   matrix : Array[Array[Double]],
   cfg : Config,
-) -> Int raise HdbscanError {
+) -> Int32 raise HdbscanError {
   let n = matrix.length()
   if n == 0 {
     raise EmptyInput("precomputed distance matrix must be non-empty")

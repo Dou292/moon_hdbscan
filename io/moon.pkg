@@ -4,8 +4,8 @@ import {
   "moonbitlang/core/string",
 }
 
+pkgtype(kind: "foreign_library")
+
 options(
-  link: {
-    "js": { "exports": [ "run_json_job", "run_csv_job" ], "format": "esm" },
-  },
+  link: { "js": { "format": "esm" } },
 )

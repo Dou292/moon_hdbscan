@@ -3,9 +3,9 @@
 /// in O(N + |tree|) directly from the condensed cluster tree.
 /// Every returned score is finite and lies in `[0.0, 1.0]`.
 fn compute_glosh_scores(
-  n : Int,
+  n : Int32,
   entries : Array[CondensedEntry],
-  num_clusters : Int,
+  num_clusters : Int32,
 ) -> Array[Double] {
   if n == 0 || num_clusters == 0 {
     return Array::make(n, 0.0)
@@ -61,8 +61,8 @@ fn compute_glosh_scores(
 /// Factoring out d_min = min_{x != o} d(o, x) guarantees every ratio (d_min / d)^D lies in (0, 1].
 fn compute_all_points_core_distances(
   points : Array[Array[Double]],
-  members : Array[Int],
-  dim : Int,
+  members : Array[Int32],
+  dim : Int32,
   metric : Metric,
 ) -> (Array[Double], Array[Array[Double]]) {
   let m = members.length()
@@ -117,7 +117,7 @@ fn compute_all_points_core_distances(
 fn cluster_dsc_and_internal_nodes(
   dists : Array[Array[Double]],
   apt_core : Array[Double],
-) -> (Double, Array[Int]) {
+) -> (Double, Array[Int32]) {
   let m = apt_core.length()
   if m <= 1 {
     return (0.0, Array::makei(m, fn(i) { i }))
@@ -127,8 +127,8 @@ fn cluster_dsc_and_internal_nodes(
   let min_w = Array::make(m, inf)
   let min_raw = Array::make(m, inf)
   let parent = Array::make(m, -1)
-  let edge_u : Array[Int] = Array(capacity=m - 1)
-  let edge_v : Array[Int] = Array(capacity=m - 1)
+  let edge_u : Array[Int32] = Array(capacity=m - 1)
+  let edge_v : Array[Int32] = Array(capacity=m - 1)
   let edge_w : Array[Double] = Array(capacity=m - 1)
 
   // Start Prim from the densest point (smallest apt_core, tie-broken by index) and break equal
@@ -200,7 +200,7 @@ fn cluster_dsc_and_internal_nodes(
     degree[edge_v[e]] += 1
   }
 
-  let internal_nodes : Array[Int] = []
+  let internal_nodes : Array[Int32] = []
   for i = 0; i < m; i = i + 1 {
     if degree[i] >= 2 {
       internal_nodes.push(i)
@@ -238,10 +238,27 @@ fn cluster_dsc_and_internal_nodes(
 /// Computes the Density-Based Clustering Validation index (DBCV, Moulavi et al. SDM 2014).
 /// Returns a `DbcvReport` with global score in `[-1.0, 1.0]` (`defined = false` when fewer than
 /// two clusters contain at least two points).
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let pts = [
+///     [0.0, 0.0],
+///     [0.1, 0.0],
+///     [0.0, 0.1],
+///     [10.0, 10.0],
+///     [10.1, 10.0],
+///     [10.0, 10.1],
+///   ]
+///   let rep = @moon_hdbscan.dbcv(pts, [0, 0, 0, 1, 1, 1])
+///   inspect(rep.defined, content="true")
+///   inspect(rep.valid_clusters, content="2")
+/// }
+/// ```
 pub fn dbcv(
   points : Array[Array[Double]],
-  labels : Array[Int],
-  metric? : Metric = Euclidean,
+  labels : Array[Int32],
+  metric~ : Metric = Euclidean,
 ) -> DbcvReport raise HdbscanError {
   let n = points.length()
   if n == 0 {
@@ -279,7 +296,7 @@ pub fn dbcv(
 
   // Group non-negative cluster labels; collect distinct sorted cluster IDs.
   let mut noise_count = 0
-  let label_set : Array[Int] = []
+  let label_set : Array[Int32] = []
   for lbl in labels {
     if lbl < 0 {
       noise_count += 1
@@ -289,10 +306,10 @@ pub fn dbcv(
   }
   label_set.sort()
 
-  let valid_labels : Array[Int] = []
-  let valid_members : Array[Array[Int]] = []
+  let valid_labels : Array[Int32] = []
+  let valid_members : Array[Array[Int32]] = []
   for lbl in label_set {
-    let members : Array[Int] = []
+    let members : Array[Int32] = []
     for i = 0; i < n; i = i + 1 {
       if labels[i] == lbl {
         members.push(i)
@@ -320,7 +337,7 @@ pub fn dbcv(
 
   let apt_cores : Array[Array[Double]] = Array(capacity=k)
   let dsc_arr : Array[Double] = Array(capacity=k)
-  let internal_reps : Array[Array[Int]] = Array(capacity=k)
+  let internal_reps : Array[Array[Int32]] = Array(capacity=k)
 
   for c = 0; c < k; c = c + 1 {
     let members = valid_members[c]

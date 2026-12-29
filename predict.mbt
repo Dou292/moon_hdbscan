@@ -25,7 +25,7 @@ fn validate_query_point(
 ///|
 /// Mutable best-attachment accumulator for exact KD-Tree branch-and-bound prediction.
 priv struct PredictSearchState {
-  mut best_pt : Int
+  mut best_pt : Int32
   mut best_attach : Double
   mut best_raw : Double
 }
@@ -39,7 +39,7 @@ fn kdtree_predict_search(
   tree : KdTree,
   point : Array[Double],
   inv_alpha : Double,
-  node_id : Int,
+  node_id : Int32,
   st : PredictSearchState,
 ) -> Unit {
   let cmin = model.pred_node_core_min[node_id]

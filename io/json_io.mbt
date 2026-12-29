@@ -32,7 +32,7 @@ fn decode_matrix(val : Json, ctx : String) -> Array[Array[Double]] raise {
 }
 
 ///|
-fn decode_strict_int(x : Double, key : String) -> Int raise {
+fn decode_strict_int(x : Double, key : String) -> Int32 raise {
   if x.is_nan() ||
     x.is_inf() ||
     x.trunc() != x ||
@@ -59,8 +59,8 @@ fn decode_strict_int64(x : Double, key : String) -> Int64 raise {
 fn get_opt_int(
   obj : Map[String, Json],
   key : String,
-  default_val : Int,
-) -> Int raise {
+  default_val : Int32,
+) -> Int32 raise {
   match obj.get(key) {
     None | Some(Null) => default_val
     Some(Number(x, ..)) => decode_strict_int(x, key)
@@ -69,7 +69,7 @@ fn get_opt_int(
 }
 
 ///|
-fn get_opt_int_opt(obj : Map[String, Json], key : String) -> Int? raise {
+fn get_opt_int_opt(obj : Map[String, Json], key : String) -> Int32? raise {
   match obj.get(key) {
     None | Some(Null) => None
     Some(Number(x, ..)) => Some(decode_strict_int(x, key))
@@ -178,7 +178,7 @@ fn algorithm_name(alg : @moon_hdbscan.MstAlgorithm) -> String {
 }
 
 ///|
-fn ints_to_json(xs : Array[Int]) -> Json {
+fn ints_to_json(xs : Array[Int32]) -> Json {
   Json::array(xs.map(fn(x) { Json::number(x.to_double()) }))
 }
 
@@ -221,6 +221,7 @@ fn error_json(kind : String, message : String) -> String {
 ///|
 /// Executes a JSON-encoded HDBSCAN clustering job and returns a JSON result string.
 /// Works identically across native, JS, and wasm-gc targets with zero host I/O dependencies.
+#export_name("run_json_job")
 pub fn run_json_job(input : String) -> String {
   if input.length() > 32 * 1024 * 1024 {
     return error_json("BudgetExceeded", "JSON input exceeds 32 MiB size guard")

@@ -1,6 +1,6 @@
 ///|
 /// Maintains a fixed-capacity max-heap of the `k` smallest distances seen so far.
-fn heap_sift_down(heap : Array[Double], size : Int, start : Int) -> Unit {
+fn heap_sift_down(heap : Array[Double], size : Int32, start : Int32) -> Unit {
   let mut idx = start
   while true {
     let left = idx * 2 + 1
@@ -24,7 +24,7 @@ fn heap_sift_down(heap : Array[Double], size : Int, start : Int) -> Unit {
 }
 
 ///|
-fn heap_sift_up(heap : Array[Double], start : Int) -> Unit {
+fn heap_sift_up(heap : Array[Double], start : Int32) -> Unit {
   let mut idx = start
   while idx > 0 {
     let parent = (idx - 1) / 2
@@ -43,10 +43,10 @@ fn heap_sift_up(heap : Array[Double], start : Int) -> Unit {
 /// Pushes a candidate distance into a bounded max-heap of capacity `k`.
 fn bounded_k_push(
   heap : Array[Double],
-  count : Int,
-  k : Int,
+  count : Int32,
+  k : Int32,
   val : Double,
-) -> Int {
+) -> Int32 {
   if count < k {
     heap[count] = val
     heap_sift_up(heap, count)
@@ -64,7 +64,7 @@ fn bounded_k_push(
 /// Computes exact k-th nearest neighbor core distances (including self at distance 0) from feature vectors.
 fn compute_core_distances_features(
   points : Array[Array[Double]],
-  k : Int,
+  k : Int32,
   metric : Metric,
 ) -> (Array[Double], Int64) {
   let n = points.length()
@@ -96,7 +96,7 @@ fn compute_core_distances_features(
 /// Computes exact k-th nearest neighbor core distances (including self at distance 0) from a symmetric distance matrix.
 fn compute_core_distances_precomputed(
   matrix : Array[Array[Double]],
-  k : Int,
+  k : Int32,
 ) -> (Array[Double], Int64) {
   let n = matrix.length()
   let core = Array::make(n, 0.0)

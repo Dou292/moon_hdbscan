@@ -6,15 +6,15 @@
 /// Result of parsing a CSV feature table.
 pub struct CsvParseResult {
   points : Array[Array[Double]]
-  kept_rows : Int
-  skipped_rows : Int
+  kept_rows : Int32
+  skipped_rows : Int32
   columns : Array[String]
 }
 
 ///|
 /// Splits one CSV line supporting RFC 4180 quoted fields and `""` escaped quotes.
 /// Rejects unterminated quoted fields instead of silently accepting malformed input.
-fn split_csv_line(line : String, line_no : Int) -> Array[String] raise {
+fn split_csv_line(line : String, line_no : Int32) -> Array[String] raise {
   let fields : Array[String] = []
   let sb = StringBuilder()
   let chars = line.to_array()
@@ -71,10 +71,10 @@ fn is_missing_cell(cell : String) -> Bool {
 /// first non-missing data cell so a blank entry in row 1 does not silently drop a numeric column.
 pub fn parse_csv_features(
   csv_text : String,
-  selected_columns? : Array[String] = [],
-  has_header? : Bool = true,
-  skip_missing? : Bool = true,
-  standardize? : Bool = false,
+  selected_columns~ : Array[String] = [],
+  has_header~ : Bool = true,
+  skip_missing~ : Bool = true,
+  standardize~ : Bool = false,
 ) -> CsvParseResult raise {
   if csv_text.length() > 32 * 1024 * 1024 {
     fail("CSV input exceeds 32 MiB size guard")
@@ -84,7 +84,7 @@ pub fn parse_csv_features(
     None => csv_text
   }
   let raw_lines : Array[String] = []
-  let line_numbers : Array[Int] = []
+  let line_numbers : Array[Int32] = []
   let mut src_line = 0
   for part in cleaned_csv.split("\n") {
     src_line += 1
@@ -114,7 +114,7 @@ pub fn parse_csv_features(
     fail("CSV contains no data rows")
   }
 
-  let col_indices : Array[Int] = []
+  let col_indices : Array[Int32] = []
   let col_names : Array[String] = []
   if !selected_columns.is_empty() {
     for want in selected_columns {
@@ -255,6 +255,7 @@ pub fn parse_csv_features(
 
 ///|
 /// Executes an HDBSCAN job directly on a CSV table and a JSON options object string.
+#export_name("run_csv_job")
 pub fn run_csv_job(csv_text : String, options_json : String) -> String {
   if csv_text.length() > 32 * 1024 * 1024 {
     return error_json("BudgetExceeded", "CSV input exceeds 32 MiB size guard")
