@@ -2,7 +2,7 @@
 
 Pure MoonBit **Hierarchical Density-Based Spatial Clustering of Applications with Noise (HDBSCAN)** library with dual-path MST acceleration (`Prim` + `KdTreeBoruvka`), **GLOSH** hierarchical outlier scoring, **out-of-sample approximate prediction**, and **DBCV** density-based clustering validation.
 
-Zero external runtime dependencies · Zero FFI · Cross-verified on **`native`**, **`js`**, and **`wasm-gc`**.
+Zero external runtime dependencies · Zero FFI · Verified on **`native`**, **`js`**, **`wasm`**, and **`wasm-gc`** (`moonc >= 1.0.0-rc3`).
 
 ## Core Capabilities
 
@@ -72,14 +72,13 @@ node scripts/hdbscan_cli.mjs --csv datasets/penguins.csv \
 
 ## Build, Test & Independent Verification
 
-Pinned toolchain: `moonc v0.10.14+7d59c7ec9` (`moon 0.1.20260920`).
+Requires **`moonc >= 1.0.0-rc3`** (verified on `moonc v1.0.0-rc3+59b6157b9`, `moon 0.1.20261218`).
 
 ```bash
 moon fmt --check
-moon check --target native --deny-warn
-moon test  --target native --deny-warn
-moon test  --target js --deny-warn
-moon test  --target wasm-gc --deny-warn
+moon check --target all --deny-warn
+moon test  --target all --deny-warn
+moon test  --target all --release --deny-warn
 ```
 
 Differential, CLI, scale, and independent consumer verification:

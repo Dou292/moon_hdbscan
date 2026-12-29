@@ -29,12 +29,12 @@ The following items were explicitly excluded from `0.1.0` in the approved propos
 
 | # | Charter Requirement | Evidence | Status |
 | --- | --- | --- | :---: |
-| 1 | Primary language is MoonBit | Pure MoonBit root library + `io` package, zero FFI, zero external runtime dependencies | Verified |
+| 1 | Primary language is MoonBit (`moonc >= 1.0.0-rc3`) | Pure MoonBit root library + `io` package, zero FFI, zero external runtime dependencies; migrated cleanly to `moonc v1.0.0-rc3+59b6157b9` (`Int32`, `#derive`, `#export_name`, `pkgtype`, zero warnings under `--deny-warn`) | Verified |
 | 2 | Public GitHub repository with clear commit history | https://github.com/Dou292/moon_hdbscan (all commits authored by `Dou292`) | Verified |
 | 3 | Clear source layout fulfilling declared core features | Modules `types`, `metrics`, `mst_prim`, `kdtree_boruvka`, `linkage`, `condensed`, `extract`, `outlier`, `predict`, `moon_hdbscan`, `io/{json_io,csv_io}` | Verified |
 | 4 | Reproducible `README.md` (goal, installation, usage, example) | `README.md`, automatically verified by `scripts/verify_readme.py` in CI | Verified |
-| 5 | CI covering check, build, and test | `.github/workflows/ci.yml`: Linux (`native`/`js`/`wasm-gc`), Windows (`native`/`js`/CLI), Integration (MBTI/CLI/README/consumers), Differential (`scikit-learn 1.6.1` + Stage 2) | Verified |
+| 5 | CI covering check, build, and test | `.github/workflows/ci.yml` (`moonc >= 1.0.0-rc3` via `setup-moonbit`): Linux, macOS, & Windows (`--target all` debug & `--release`, 3 examples, Windows CLI), Integration (MBTI/CLI/README/consumers), Differential (`scikit-learn 1.6.1` 17 cases + Stage 2 5 suites) | Verified |
 | 6 | At least one runnable example | `examples/multidensity_basic`, `examples/precomputed_leaf`, `examples/online_predict`, plus `cmd/main` (all executed in CI) | Verified |
-| 7 | Comprehensive tests covering core paths | 24 MoonBit tests × 3 targets (`--deny-warn`, `87.2%` core branch coverage), 11 CLI tests, 17 `scikit-learn` differential cases, 50 `Prim`/`KdTreeBoruvka` MST cases, 10-config 1,000-query predict equivalence, GLOSH/DBCV/Predict/tamper checks | Verified |
+| 7 | Comprehensive tests covering core paths | 26 MoonBit unit & doctest checks × 4 targets (`native`/`js`/`wasm`/`wasm-gc`, debug & `--release`, `--deny-warn`, `87.2%` core branch coverage), 11 CLI tests, 17 `scikit-learn` differential cases, 50 `Prim`/`KdTreeBoruvka` MST cases, 10-config 1,000-query predict equivalence, GLOSH/DBCV/Predict/tamper checks | Verified |
 | 8 | Published to `mooncakes.io` | Published `Dou292/moon_hdbscan@0.1.0` (`v0.1.0` @ `f11d8a2`) and `Dou292/moon_hdbscan@0.1.1` (`200 OK`, tag `v0.1.1` @ `032f042`, SHA-256 `ddbdc0e6cae6f3a518718dfe461e8ce5b2a0359b2f646524d32646542cb416c7`); isolated `moon add` + `moon tree --json` + 3-target consumer & README verified in `docs/RELEASE_EVIDENCE.md` | Verified |
 | 9 | OSI-approved license & provenance compliance | `LICENSE` (`Apache-2.0`), `THIRD_PARTY.md`, `AI_USAGE.md`, `datasets/MANIFEST.md` (`CC0-1.0` Palmer Penguins, `CC BY 4.0` Iris/Wine) | Verified |

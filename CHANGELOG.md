@@ -2,6 +2,12 @@
 
 All notable changes to `Dou292/moon_hdbscan` are documented in this file.
 
+## [Unreleased]
+
+### Toolchain & CI (`moonc >= 1.0.0-rc3`)
+- Migrated all source files, generated `.mbti` interfaces, and manifests cleanly to **`moonc v1.0.0-rc3+59b6157b9`** (`Int32`, `param~` default-labeled syntax, `#derive(Eq, Debug)`, abstract `ClusterModel`, `pkgtype(kind: "foreign_library")` + `#export_name` ESM exports in `Dou292/moon_hdbscan/io`), passing `--target all` in both debug and `--release` modes across `native`, `js`, `wasm`, and `wasm-gc` with zero warnings (`--deny-warn`).
+- Added inline `mbt check` doctests on `fit` and `dbcv` (26 total MoonBit checks × 4 targets), added `.moonignore` to keep published `mooncakes.io` archives free of template boilerplate, and upgraded `.github/workflows/ci.yml` to run `moonc >= 1.0.0-rc3` across Linux, macOS, and Windows alongside Integration and Differential Oracles.
+
 ## [0.1.1] - 2026-12-26
 
 ### Performance & Verification
